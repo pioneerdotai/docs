@@ -6,7 +6,7 @@ icon: "brain"
 
 Pioneer needs a model source before it can answer in threads or run model-backed tasks. That source can be a cloud API, a local model runtime, or an OpenAI-compatible endpoint.
 
-Some agent tools, such as Codex CLI, are configured separately from ordinary API providers because they run through their own CLI workflow on the gateway host.
+CLI-backed agent runtimes are configured separately from ordinary API providers because they run through their own process and session workflow on the gateway host.
 
 Provider setup follows the same flow for each provider. Connect the desktop app to the gateway, open **Providers** from the bottom bar, choose a provider type, enter its credentials or endpoint details, save it, and select a model in a thread.
 
@@ -53,7 +53,7 @@ Pioneer supports dedicated provider integrations, local runtimes, OpenAI-compati
 | Built-in local services | `Local` for gateway-local voice transcription and memory embeddings; it is not a chat provider |
 | OpenAI-compatible hosted providers | Groq, Mistral, xAI, DeepSeek, Together, Fireworks, Novita, Perplexity, Cohere, Venice, Cerebras, SambaNova, Hyperbolic, DeepInfra, Hugging Face, AI21, Reka, Baseten, Nscale, Anyscale, Nebius, Friendli, Lepton, SiliconFlow, AIHubMix, Astrai, StepFun, Baichuan, Yi, Hunyuan, OVHcloud, NVIDIA NIM, Synthetic, Doubao, Qianfan |
 | OpenAI-compatible local servers | LM Studio, llama.cpp, SGLang, vLLM, Osaurus, LiteLLM |
-| CLI-backed model sources | Codex CLI and other supported CLI workflows installed on the gateway host |
+| CLI-backed model sources | Codex CLI, Claude Code, and other configured CLI workflows installed on the gateway host |
 
 Use [Supported Providers](/providers/others) when you need the broader compatibility list. Use [CLI Runtime API](/protocol/cli-runtime) only when you are building or debugging CLI-backed model selection.
 
@@ -85,3 +85,4 @@ For models with reasoning controls, start with the provider's default effort unl
 - [Providers Architecture](/architecture/providers) explains provider adapters, model discovery, streaming, and attachments.
 - [Secret Storage](/architecture/secrets) explains where provider keys are stored.
 - [Gateway Architecture](/architecture/gateway) explains why provider calls happen from the gateway host.
+- [CLI Runtime API](/protocol/cli-runtime) explains runtime-backed model sources, login, proxies, and capability-driven availability.

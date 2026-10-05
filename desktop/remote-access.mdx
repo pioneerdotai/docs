@@ -9,7 +9,7 @@ Remote access lets a gateway publish an endpoint through the configured Pioneer 
 The gateway owns the tunnel. The desktop app edits gateway settings and displays status; tool calls, MCP servers, local files, tasks, provider requests, and artifacts remain on the gateway host.
 
 <Warning>
-  Remote access exposes the gateway environment. Treat gateway bearer tokens and relay keys like passwords.
+  Remote access exposes the gateway environment. Protect activation codes, session credentials, and relay keys like passwords.
 </Warning>
 
 ## What the desktop app controls
@@ -41,7 +41,7 @@ Common error kinds include `missing_key`, `missing_binary`, `local_gateway_unava
 
 ## Using the remote gateway
 
-After remote access is connected, add the exposed gateway address to another client as a remote gateway and use a gateway bearer token for authentication.
+After remote access is connected, add the exposed gateway address to another client as a remote gateway. Create a one-time activation code on the gateway host with `pioneer device create`, then enter it in the client. Later requests use the client session created during activation.
 
 The mobile app does not start a gateway on the phone. It connects to a reachable gateway, so remote access is the normal path for using a personal workstation or server from mobile.
 

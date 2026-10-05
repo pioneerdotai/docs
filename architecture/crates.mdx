@@ -3,7 +3,7 @@ title: "Crate Map"
 description: "The Rust workspace layout and how the crates depend on each other."
 ---
 
-Pioneer is a Cargo workspace with twenty-five Rust crates. The split is intentionally direct: public protocol, gateway orchestration, shared client logic, client FFI, CLI-backed agent runtimes, agent execution, hook runtime, provider adapters, tools, artifacts, tasks, MCP, skills, prompt compilation, agent memory, remote access, secret storage, telemetry, and durable storage are separate layers.
+Pioneer is a Cargo workspace with twenty-nine Rust crates. The split is intentionally direct: public protocol, gateway orchestration, shared client logic, client FFI, CLI-backed agent runtimes, agent execution, hook runtime, provider adapters, tools, artifacts, tasks, MCP, skills, prompt compilation, agent memory, remote access, secret storage, telemetry, terminal rendering, and durable storage are separate layers.
 
 This page is a map, not the architecture itself. Use it when you need to know where a responsibility lives before reading the deeper page for that layer.
 
@@ -19,18 +19,20 @@ That shape keeps changes smaller. Adding an API provider should mostly touch `pr
 |---|---:|---|
 | `crates/gateway` | binary + library | Main service. Owns WebSocket JSON-RPC sessions, auth, settings, workspaces, threads, turns, providers, MCP service, skills handlers, task runtime, resilience workers, and persistence coordination. |
 | `crates/desktop` | binary | Native GPUI desktop client. Connects to gateways, starts/manages a local gateway, and renders conversations, providers, skills, MCP, tasks, and settings. |
-| `crates/cli` | binary | Command-line utility, service management entry point, token issuance, and keystore maintenance surface. |
+| `crates/terminal` | library + binary | Reusable GPUI terminal emulator used by Desktop for command sessions and command output. It handles ANSI parsing, PTY streams, rendering, keyboard input, colors, and clipboard callbacks. |
+| `crates/cli` | binary | Command-line utility, service management entry point, device activation-code creation, and keystore maintenance surface. |
 | `crates/protocol` | library | Public JSON-RPC contract, request/response types, notification types, domain DTOs, turn permission/security/approval/audit types, voice contracts, method constants, and schema export. |
 | `crates/client` | library | Shared shell-neutral client core: gateway transport, request helpers, notification reducers, read models, selectors, timeline rows, composer and voice workflows, permission/security display, provider/model helpers, skills/MCP/settings/artifact presentation, and schema contracts. |
 | `crates/client-ffi` | library | C ABI/JSON boundary around `pioneer-client` for native shells such as the React Native Nitro module. Owns FFI runtime glue, tagged JSON responses, diagnostics, and client schema export. |
-| `crates/cli-agent-runtime` | library | Local CLI-backed agent runtime boundary. The committed implementation drives Codex CLI app-server sessions, events, approvals, requests, model probes, login, review, compaction, fork, and steering. |
+| `crates/cli-agent-runtime` | library | Local CLI-backed agent runtime boundary. The committed adapters drive Codex CLI and Claude Code sessions, events, approvals, requests, model probes, login, review, compaction, fork, and steering. |
+| `crates/cli-mcp-bridge` | library | Private dependency-safe byte bridge for CLI runtime MCP sessions. Owns bootstrap documents, framed transport, private endpoints, session artifacts, and platform-specific IPC without depending on gateway business types. |
 | `crates/agent` | library | Per-thread agent runtime, turn execution, provider loop, tool loop, lifecycle hook wiring, MCP/tool/task materialization, skill resolution, recovery handling. |
 | `crates/hooks` | library | Typed lifecycle hook runtime, hook subscriptions, phase requests, contribution sets, execution/failure policy, dependencies, diagnostics, and hook-run summaries. |
 | `crates/artifacts` | library | Workspace-scoped artifact service, blob store abstraction, ingestion, path validation, quotas, GC planning, projections, and provider artifact resolution. |
 | `crates/memory` | library | Durable agent memory service, memvid backend integration, recall ranking, semantic writes, canonical keys, candidate policy, tombstones, and repair diagnostics. |
 | `crates/keystore` | library | Secret storage facade backed by `db-keystore`, stable secret ids, metadata, permission hardening, and an in-memory test store. |
 | `crates/tunnel` | library | Remote access supervisor for gateway relay connectivity. Builds and supervises the rathole client, validates remote-access settings, publishes status snapshots, and handles reconnect policy. |
-| `crates/observability` | library | Telemetry and diagnostics initialization shared by gateway/runtime binaries. |
+| `crates/observability` | library | Consent-gated Sentry and OTLP telemetry, startup reports, operation traces, performance metrics, and diagnostics shared by gateway and client/runtime binaries. |
 | `crates/promt` | library | Prompt compiler. Builds stable and dynamic system prompt sections, reads bootstrap files, renders current permission guidance, applies prompt budgets, emits prompt manifests and fingerprints. |
 | `crates/provider` | library | Remote model API provider trait, registry, provider implementations, streaming/non-streaming chat, tool-call parsing, attachment normalization, model listing, and upload planning. CLI-backed runtimes intentionally live outside this crate. |
 | `crates/tools` | library | Built-in tool registry, permission evaluation and approval brokering, security snapshot enforcement, native sandbox backend preparation, shell sessions, filesystem tools, patch application, grep, web search/fetch/download, computer use, dynamic tool extension bundles, output policies, retry classification. |
@@ -41,7 +43,11 @@ That shape keeps changes smaller. Adding an API provider should mostly touch `pr
 | `crates/entity` | library | SeaORM entity definitions generated/maintained for the SQLite schema. |
 | `crates/migration` | library | SeaORM migrations for database schema evolution. |
 | `crates/sqlite` | library | SQLite-specific helpers, especially write coordination for concurrent async access. |
+| `crates/runtime-events` | library | Runtime-neutral event ingress for durable execution events, coalesced progress, ordered observation, and execution snapshots shared by agent and CLI runtime adapters. |
+| `crates/desktop-updater` | binary | Separate platform helper that validates and applies a desktop update plan outside the main Desktop process. |
 | `crates/config` | library | Layered configuration loader for default config, user config, gateway config, install paths, tools, artifacts, provider attachments, skills, database, and auth. |
+
+The workspace also has dedicated identity, authorization, invitation, membership, agent-domain, and patch-history modules inside the gateway and protocol crates. They are grouped by runtime ownership rather than split into one crate per protocol noun. Read [Identity, authentication, and authorization](/architecture/identity-and-authorization), [Agent domain](/architecture/agent-domain), and [Patch history](/architecture/patch-history) for those boundaries.
 
 ## Dependency direction
 
@@ -51,14 +57,18 @@ flowchart TB
   Desktop --> Protocol["protocol"]
   Desktop --> CLI["cli"]
   Desktop --> Keystore["keystore"]
+  Desktop --> Terminal["terminal"]
   ClientFFI["client-ffi"] --> Client
   ClientFFI --> Protocol
   CLI --> Config["config"]
+  CLI --> CLIMCPBridge["cli-mcp-bridge"]
   CLI --> Gateway
 
   Gateway["gateway"] --> Protocol
   Gateway --> Agent["agent"]
   Gateway --> CLIRuntime["cli-agent-runtime"]
+  Gateway --> CLIMCPBridge
+  Gateway --> RuntimeEvents["runtime-events"]
   Gateway --> Memory["memory"]
   Gateway --> Provider["provider"]
   Gateway --> Tools["tools"]
@@ -75,10 +85,12 @@ flowchart TB
   Agent --> Hooks["hooks"]
   Agent --> Protocol
   Agent --> Provider
+  Agent --> RuntimeEvents
   Agent --> Tools
   Agent --> Prompt["promt"]
   Agent --> Skills
   Client --> Protocol
+  CLIRuntime --> RuntimeEvents
 
   Provider --> Protocol
   Provider --> CRUD

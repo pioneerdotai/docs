@@ -34,13 +34,13 @@ That boundary keeps schema details from leaking upward. If a handler wants threa
 
 ## CrudStore
 
-`CrudStore` holds a `DatabaseConnection`, `TurnProjector`, `TaskProjector`, and `SqliteWriteCoordinator`. It exposes typed methods for threads, turns, items, skills, MCP, tasks, recovery jobs, artifacts, artifact external refs, prompt manifests, and retained LLM context.
+`CrudStore` holds a `DatabaseConnection`, `TurnProjector`, `TaskProjector`, and `SqliteWriteCoordinator`. It exposes typed methods for threads, turns, items, skills, MCP, tasks, recovery jobs, native terminal effects, artifacts, artifact external refs, prompt manifests, and retained LLM context.
 
 The write coordinator is important because the gateway is async and can have concurrent request handlers, background workers, MCP runtime tasks, and task scheduler work touching SQLite.
 
 ## Turn persistence
 
-Turns use durable event payloads and projected read models. `TurnEventPayload` includes turn start, item start, item completion, item updates, timeout/recovery events, retry events, tool-loop budget exhaustion, permission audit events, turn completion, and turn failure.
+Turns use durable event payloads and projected read models. `TurnEventPayload` includes turn start, item start, item completion, item updates, timeout/recovery events, retry events, tool-loop budget exhaustion, permission audit events, terminal-effect preparation, turn completion, and turn failure.
 
 `TurnProjector` writes or updates:
 
@@ -62,12 +62,20 @@ Tasks have their own event stream. `AppendedTaskEvent` includes event id, task i
 
 The task projector maintains task read models: tasks, triggers, runs, dependencies, agent specs, deliveries, delivery attempts, write locks, and task trees.
 
+## Native terminal-effect outbox
+
+`native_terminal_effect_outbox` stores side effects that become eligible only after a canonical turn terminal commit or an accepted task result. The row contains the workspace, thread, and turn scope, the runtime generation, effect kind and gate, serialized payload, immutable payload hashes, an optional handler checkpoint, attempt state, claim lease, and completion timestamps.
+
+The outbox supports `post_turn_hook` and `attached_task_cleanup`. Its state machine is `prepared`, `waiting_acceptance`, `ready`, `running`, `retry_wait`, `succeeded`, `unresolved`, `discarded`, or `superseded`. A prepared row cannot run before the terminalization transaction activates it. An accepted-task-result gate is activated only after the candidate projection reaches `accepted`; rejected, superseded, or cancelled candidates discard the waiting effect.
+
+The repository enforces a maximum of two effects per turn, a 256 KiB payload, a 128 KiB handler checkpoint, and 20 attempts. Claims use an expiring token so a worker that stops mid-execution does not keep ownership forever. The resilience worker retries due rows and purges only resolved rows. The gateway retains resolved rows for 30 days, runs the purge daily in batches of 256, and retries retention maintenance hourly after a transient storage failure. A migration rollback refuses to remove the table while unresolved obligations remain.
+
 ## Important tables by domain
 
 | Domain | Stored data |
 |---|---|
 | Workspaces and threads | workspace rows, thread rows, folder placement, thread lineage, sandbox policy, summaries |
-| Turns | turn rows, turn input, turn items, turn item attempts, status history, timeline events, permission profile snapshots, execution security snapshots, permission audit events |
+| Turns | turn rows, turn input, turn items, turn item attempts, status history, timeline events, permission profile snapshots, execution security snapshots, permission audit events, terminal-effect preparation events |
 | Prompt/context | prompt manifests, retained `turn_llm_context` rows during active recovery windows |
 | Artifacts/providers | artifact metadata, versions, bindings, projections, upload session rows, and provider external refs for attachment reuse |
 | Secrets | no raw values; domain rows store refs or redacted data only |
@@ -78,6 +86,7 @@ The task projector maintains task read models: tasks, triggers, runs, dependenci
 | Agent memory | memory records, memory candidates, policy decisions, tombstones, provenance, repair diagnostics, memvid capsule refs |
 | Thread episodic context | indexed conversation chunks, capsule segments, index jobs, exclusions, recall events, and thread directory metadata |
 | Recovery | recovery jobs and provider failure metadata |
+| Native terminal effects | prepared and activated side effects, immutable payload identity, claim leases, retries, handler checkpoints, and resolved retention state |
 
 ## Read-model repair
 
@@ -91,7 +100,7 @@ This repair path is not a substitute for correct projectors. It exists because a
 
 `gateway.db` stores domain state: threads, turns, tasks, skills, provider attachment metadata, MCP installations, MCP catalog snapshots, audit records, and secret refs.
 
-`keystore.db` stores raw secret values: workspace-scoped provider API keys, MCP env/header secret values, superuser JWT signing material, and desktop gateway bearer tokens. It is created in the runtime home next to `gateway.db` for gateway use. The desktop app also uses the same keystore crate for saved gateway bearer tokens.
+`keystore.db` stores raw secret values: workspace-scoped provider API keys, MCP env/header secret values, provider and CLI runtime proxy credentials, remote-access credentials, and gateway-internal auth material. It is created in the runtime home next to `gateway.db` for gateway use. The desktop app stores its device-session credentials in the platform keystore and keeps only credential references in its gateway registry.
 
 Current keystore storage is unencrypted. Pioneer hardens runtime directory and SQLite file permissions, but any OS user or process that can read the runtime home can read the keystore file. See [Secret Storage](/architecture/secrets) for operational details.
 

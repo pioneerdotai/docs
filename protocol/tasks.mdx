@@ -418,14 +418,18 @@ Response groups terminal and pending work:
 {
   "completed": [],
   "failed": [],
+  "blocked": [],
   "cancelled": [],
   "reviewRequired": [],
   "pending": [],
+  "nonWaitable": [],
   "timedOut": false,
   "totalCount": 1,
   "terminalCount": 1,
   "pendingCount": 0,
   "reviewRequiredCount": 0,
+  "blockedCount": 0,
+  "nonWaitableCount": 0,
   "mode": "all_terminal"
 }
 ```
@@ -551,6 +555,7 @@ Task notifications use the same event names as durable task events:
 | `task/tree/changed` | Parent/child structure, dependencies, or child thread linkage changed. |
 | `task/recovered` | Runtime recovered task state. |
 | `task/delivery/queued`, `task/delivery/started`, `task/delivery/delivered`, `task/delivery/failed`, `task/delivery/cancelled` | Result delivery lifecycle. |
+| `task/user_notification/delivered` | `TaskUserNotificationDeliveredNotification` | A task result or failure was committed to the exact recipient's notification inbox. The event carries the recipient, task/run/delivery ids, optional author and result, and a reconnect-safe receipt. |
 | `task/write_lock/acquired`, `task/write_lock/extended`, `task/write_lock/released`, `task/write_lock/blocked`, `task/write_lock/expired` | Write-lock lifecycle. |
 
 Notification params include a `context` object with `workspaceId`, `taskId`, optional `runId`, optional parent/root ids, optional thread/turn ids, `eventId`, and `sequence`. Treat notifications as streaming state changes and use read methods to rebuild exact state when needed.

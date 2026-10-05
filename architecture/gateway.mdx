@@ -46,13 +46,13 @@ The gateway owns:
 
 `McpService` in `crates/gateway/src/mcp_service.rs` owns the live MCP runtime tasks. It starts, stops, restarts, and calls MCP servers, persists catalog snapshots, publishes runtime status, and materializes MCP tools for the agent loop.
 
-`CLIAgentRuntimeManager` in `crates/gateway/src/cli_runtime/manager.rs` caches gateway-owned sessions for local CLI-backed agent runtimes. The committed runtime bridge uses Codex CLI app-server sessions from `pioneer-cli-agent-runtime`.
+`CLIAgentRuntimeManager` in `crates/gateway/src/cli_runtime/manager.rs` caches gateway-owned sessions for local CLI-backed agent runtimes. The committed runtime bridge supports Codex CLI and Claude Code through `pioneer-cli-agent-runtime`.
 
 `RemoteAccessSupervisor` from `pioneer-tunnel` supervises the relay client used for remote access. Gateway settings control whether it should run; live state is published through settings snapshots and `gateway/remote_access/status_changed`.
 
 `TaskRuntime` from `pioneer-tasks` is created by the gateway and then bridged back into the gateway through `TaskAgentExecutor` and `GatewayTaskToolProvider`.
 
-`GatewaySecrets` in `crates/gateway/src/secrets.rs` is the gateway-facing facade over `pioneer-keystore`. It reads and writes workspace-scoped provider API keys, MCP secret values, and the singleton superuser JWT signing material without exposing raw values through normal settings or database records.
+`GatewaySecrets` in `crates/gateway/src/secrets.rs` is the gateway-facing facade over `pioneer-keystore`. It reads and writes workspace-scoped provider API keys, provider and CLI runtime proxy credentials, MCP secret values, remote-access credentials, and gateway-internal auth material without exposing raw values through normal settings or database records. Device-session credentials are handled by the auth service and client keystores.
 
 These types are deliberately not hidden behind a single abstract "app service." Pioneer has several runtimes with different lifecycles: WebSocket sessions are connection-scoped, agent loops are thread-scoped, MCP tasks are installation-scoped, task runs are scheduler-scoped, and settings are gateway-scoped. `MessageProcessor` wires them together without pretending they are the same kind of state.
 
@@ -143,9 +143,9 @@ This split matters for client authors. A client should not wait for a long `turn
 
 ## Background workers
 
-When resilience workers start, the gateway binds the task bridge, repairs deterministic read-model violations, starts task scheduling, subscribes to task events, starts CLI runtime and remote-access supervision where configured, and runs a periodic loop. The loop clears stale skill uploads, polls timeout supervision, runs ready recovery jobs, and processes due task deliveries.
+When resilience workers start, the gateway binds the task bridge, repairs deterministic read-model violations, starts task scheduling, subscribes to task events, starts CLI runtime and remote-access supervision where configured, and runs a periodic loop. The loop clears stale skill uploads, polls timeout supervision, runs ready recovery jobs, processes due task deliveries and native terminal effects, and purges resolved terminal-effect rows after their retention period.
 
-Not all gateway work is request-driven. Schedulers, recovery workers, MCP runtime tasks, and task delivery processing can produce state changes, which the gateway publishes through the same notification layer.
+Not all gateway work is request-driven. Schedulers, recovery workers, MCP runtime tasks, task delivery processing, and terminal-effect workers can produce state changes, which the gateway publishes through the same notification layer or records in their durable stores.
 
 ## Local and remote deployment
 

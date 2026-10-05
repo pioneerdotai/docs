@@ -28,9 +28,11 @@
             "group": "Desktop App",
             "pages": [
               "desktop/overview",
+              "desktop/account-and-collaboration",
               "desktop/workspace",
               "desktop/remote-access",
               "desktop/threads",
+              "desktop/file-viewer",
               "desktop/memory",
               "desktop/agents-md",
               "desktop/artifacts"
@@ -83,6 +85,7 @@
             "group": "Core Systems",
             "pages": [
               "architecture/gateway",
+              "architecture/identity-and-authorization",
               "architecture/clients",
               "architecture/agent-loop",
               "architecture/cli-runtime",
@@ -95,6 +98,7 @@
           {
             "group": "Subsystems",
             "pages": [
+              "architecture/agent-domain",
               "architecture/providers",
               "architecture/skills",
               "architecture/tasks",
@@ -103,6 +107,8 @@
               "architecture/memory",
               "architecture/thread-episodic-context",
               "architecture/persistence",
+              "architecture/patch-history",
+              "architecture/observability",
               "architecture/secrets",
               "architecture/remote-access",
               "architecture/prompt",
@@ -128,12 +134,15 @@
               "protocol/workspace",
               "protocol/threads",
               "protocol/agents-md",
-              "protocol/turns"
+              "protocol/turns",
+              "protocol/auth"
             ]
           },
           {
             "group": "Features",
             "pages": [
+              "protocol/agent-domain",
+              "protocol/patch-history",
               "protocol/tasks",
               "protocol/artifacts",
               "protocol/providers",

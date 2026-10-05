@@ -50,7 +50,7 @@ Some internal or direct-message thread types still use foreground execution. The
 
 Agent memory is durable context that can be useful beyond the current thread. Pioneer can remember stable facts, preferences, recurring instructions, communication style, and project decisions, then recall them in later agent-mode turns.
 
-Memory is different from thread history. Thread history is the conversation transcript. Memory is a smaller set of durable facts stored by the gateway and recalled when they are useful. Chat mode does not mutate memory.
+Memory is different from thread history. Thread history is the conversation transcript. Memory is a smaller set of durable facts stored by the gateway and recalled when they are useful. Message mode does not mutate memory; `Chat` is retained as a compatibility mode for older threads.
 
 If you ask Pioneer to forget something, memory creates a tombstone so stale search payloads are suppressed later.
 

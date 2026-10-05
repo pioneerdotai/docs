@@ -112,6 +112,16 @@ Gateway hook-run persistence records lifecycle state for subscribed work:
 
 Domain hooks should not invent their own retry tables for ordinary hook execution. Generic hook-run persistence owns that operational layer.
 
+## Durable post-turn execution
+
+The ordinary `FireAndRecord` and `Background` paths use the process-level background queue. They are useful when the work can follow the current invocation, but they are not the authority for a side effect that must survive a terminal commit or a process restart.
+
+Durable post-turn work uses an immutable subscription snapshot and an invocation-owned queue. `run_phase_with_snapshot` runs the phase with the subscriptions captured by the originating turn. `run_phase_to_completion` and `run_phase_with_snapshot_to_completion` also drain every background run created by that invocation before returning, including work queued before a later required hook fails. Concurrent invocations cannot drain or acknowledge one another's work.
+
+The agent serializes the durable post-turn request and runtime snapshot into the native terminal-effect outbox. The worker resolves the handler at the execution boundary, then checks its version, input contract, supported phase, declared capabilities, and `idempotent_side_effect` capability. A successful persisted hook run is the idempotency fence for an at-least-once retry. If a required subscription or handler has disappeared or no longer matches the snapshot, recovery fails closed instead of silently running different code.
+
+This path keeps post-turn hooks out of the canonical terminal acknowledgement. The outbox worker applies its own deadline and retry policy, while the resilience worker and post-commit kick provide progress after normal operation and restart.
+
 ## Memory as a hooked domain
 
 Agent memory is the first heavy domain built on this runtime:

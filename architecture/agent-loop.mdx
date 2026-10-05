@@ -27,18 +27,18 @@ That responsibility belongs in `pioneer-agent` rather than in the gateway handle
 
 When a turn starts, the loop resolves the provider from `ProviderRegistry`, builds an `ActiveTurnRequest`, and spawns the chat execution task. Cancellation uses a short grace period before the runtime marks the turn interrupted.
 
-## Chat mode and agent mode
+## Message mode and agent mode
 
 Pioneer has two thread modes:
 
 | Mode | Behavior |
 |---|---|
-| `chat` | Sends history and the current user message to the provider. No tools are exposed. The system prompt may still be compiled and passed as provider prompt payload. |
+| `message` | Sends history and the current user message to the provider. No tools are exposed. The system prompt may still be compiled and passed as provider prompt payload. `chat` remains a compatibility value for older threads. |
 | `agent` | Builds a full prompt bundle, resolves skills, materializes MCP/tools/tasks, runs provider rounds, executes tool calls, feeds tool results back into the model, and stops when the model produces a final answer or the loop budget is exhausted. |
 
 The branch is in `execute_chat_turn_flow`. The gateway chooses the mode from the thread state and passes it into `AgentManager::start_turn`.
 
-Chat mode handles direct conversations where tools are unnecessary or risky. Agent mode lets Pioneer inspect files, run tools, call MCP servers, use skills, and coordinate subagents. The two modes use different execution paths and provider settings.
+Message mode handles direct conversations where tools are unnecessary or risky. Agent mode lets Pioneer inspect files, run tools, call MCP servers, use skills, and coordinate subagents. The two modes use different execution paths and provider settings. The implementation function keeps the compatibility name `execute_chat_turn_flow`.
 
 ## Agent mode flow
 
@@ -132,6 +132,7 @@ The agent emits durable events such as:
 - `TurnSkillsResolved`
 - `SkillAuditEvents`
 - `TurnLlmContextAppended`
+- `NativeTerminalEffectsPrepared`
 - `ItemStarted`
 - `ItemCompleted`
 - tool retry lifecycle events
@@ -139,6 +140,25 @@ The agent emits durable events such as:
 - `TurnCompleted`, `TurnFailed`, or `TurnInterrupted`
 
 The gateway listener persists these events through `CrudStore` before publishing committed notifications to clients. UI state and database state then reflect the same committed sequence.
+
+## Terminal effects
+
+Some work belongs after a turn has reached a durable terminal state. The agent prepares that work as a bounded `NativeTerminalEffectsPrepared` event. The gateway stores the preparation before acknowledging the durable event, then activates the current batch in the same transaction that commits the terminal turn. A terminal acknowledgement therefore does not wait for network, hook, or cleanup work to finish.
+
+The current effect types are:
+
+| Effect | Purpose |
+| --- | --- |
+| `post_turn_hook` | Run a post-turn hook after the turn is committed, using the subscription and handler snapshot captured by the turn. |
+| `attached_task_cleanup` | Finish cleanup for task work attached to the turn, using the immutable cleanup contract captured by the originating execution. |
+
+An effect is gated by either the terminal turn commit or an accepted task result. A candidate-gated effect stays dormant until the result candidate is accepted; rejection or cancellation discards it. The outbox validates workspace, thread, and turn scope, stores payload and identity hashes, and never replaces an already committed immutable payload.
+
+Preparation can record a typed failure instead of a runnable effect. Current failure reasons include an invalid hook request, unavailable hook runtime, missing subscription or handler snapshot, snapshot or payload serialization failure, and an oversized payload. These failures remain part of the durable terminalization record, so they can be diagnosed without rerunning a mutable version of the turn.
+
+The outbox worker claims due rows with a lease, runs up to eight effects concurrently, and records success, retryable failure, or an unresolved obligation. Post-turn hooks have a 60-second deadline and task cleanup has a 15-second deadline. Retry delays are bounded, and each effect may declare at most 20 attempts. A stable effect id plus the `idempotent_side_effect` hook capability prevents a retry from repeating a side effect after its successful hook run was already recorded.
+
+Runtime generations and immutable snapshots make this safe across a restart. The worker resolves the handler at execution time, but it uses the subscription snapshot captured by the turn and fails closed if a required handler is missing or no longer matches the durable contract. A post-commit kick reduces latency; the resilience worker remains the restart safety net.
 
 ## Hook dispatch
 
@@ -173,7 +193,7 @@ That is the reason tool permission evaluation and output policies live below the
 - [Hook Runtime](/architecture/hooks) explains lifecycle phases, subscriptions, execution policy, and typed contributions.
 - [Memory Architecture](/architecture/memory) explains the memory hooks and service-owned write pipeline.
 - [Provider System](/architecture/providers) explains how API-provider `ChatRequest` values reach OpenAI, Anthropic, Gemini, Ollama, Bedrock, and compatible endpoints.
-- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session path for Codex CLI-backed agent runtime turns.
+- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session path for Codex CLI and Claude Code runtime turns.
 - [Tasks And Subagents](/architecture/tasks) explains the task tools and child-thread execution path.
 - [Permission System](/architecture/permissions) explains turn permission profiles, execution security snapshots, sandbox/resource policy, approval prompts, audit events, and task permission caps.
 - [Tools System](/architecture/tools) explains routing, output projection, and retry classification.

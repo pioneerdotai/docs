@@ -37,7 +37,7 @@ When behavior should match across clients, the shell should not parse raw gatewa
 
 ## Desktop shell
 
-`crates/desktop` is the native GPUI desktop app. It can start and manage a local gateway, connect to remote gateways, store desktop gateway bearer tokens through the desktop secret layer, and render the full conversation/workspace UI.
+`crates/desktop` is the native GPUI desktop app. It can start and manage a local gateway, connect to remote gateways, store device-session credentials through the desktop secret layer, and render the full conversation/workspace UI.
 
 Desktop-specific code owns windows, menus, GPUI views, local gateway install/start flows, OS open/reveal actions, desktop registry files, and other native UI concerns.
 
@@ -64,7 +64,7 @@ Desktop may manage a local gateway process because it runs on a workstation-clas
 - schema exports under `src/client/schema`;
 - `@pioneer/client-nitro` for the Rust FFI bridge.
 
-Mobile stores its gateway registry in MMKV-backed local storage and bearer tokens in Expo SecureStore. It connects to remote gateways; it does not currently supervise a local gateway process on the phone.
+Mobile stores its gateway registry in MMKV-backed local storage and device-session credentials in Expo SecureStore. It connects to remote gateways; it does not currently supervise a local gateway process on the phone.
 
 Mobile should call through the Nitro module for shared behavior rather than reimplementing Rust reducers in TypeScript. TypeScript owns screens, navigation, local store orchestration, platform permissions, localization, file picker behavior, microphone capture, and presentation glue.
 
@@ -93,7 +93,7 @@ Keep code in a shell when it needs a window, native picker, app storage, secure 
 
 `ClientRuntime` is the long-lived shared object behind client operations. It owns connection-oriented workers, request helpers, reducer state, and diagnostic/event streams. Shells should treat it as the local client engine, not as a gateway substitute.
 
-The runtime can validate and plan gateway registry mutations without writing secrets directly. For example, remote gateway add/update planning produces token refs and registry plans; the shell then writes the raw bearer token through its platform secret store. This keeps secret handling platform-specific while keeping registry semantics shared.
+The runtime can validate and plan gateway registry mutations without writing secrets directly. For example, remote gateway add/update planning produces credential refs and registry plans; the shell then writes the raw session credential through its platform secret store. This keeps secret handling platform-specific while keeping registry semantics shared.
 
 ## Transport
 
@@ -111,7 +111,7 @@ Transport code should stay unaware of GPUI and React Native. It is allowed to kn
 
 ## Timeline projection
 
-The timeline projection is shared because every client needs the same interpretation of gateway events. `crates/client/src/conversation`, `timeline`, and `threads` turn protocol items into rows such as agent messages, reasoning, tool calls, downloads, system events, task rows, and final statuses.
+The timeline projection is shared because every client needs the same interpretation of gateway events. `crates/client/src/conversation`, `timeline`, and `threads` turn protocol items into rows such as agent messages, reasoning, tool calls, downloads, system events, task rows, message revisions, authorship, and final statuses.
 
 This layer is where UI-adjacent normalization belongs. For example, a shell should not decide independently how to coalesce tool rows or label a final turn status if the behavior should match desktop and mobile.
 
@@ -128,6 +128,20 @@ The gateway still enforces policy. Client composer planning is a presentation an
 Model selection state includes provider, model, optional selected reasoning effort, and whether the selection was manually chosen. Permission mode state is per composer draft and maps directly to `TurnPermissionProfileSelection`. When the selected provider or model changes, shared client logic clears the selected reasoning effort so stale effort values from a previous model are not sent to the gateway. If the selection is resolved from an existing thread, the resolved effort can be carried forward.
 
 The thread origin also determines Composer execution. A `Collaborative` thread launches detached task work, so the client keeps the Composer available and treats the launch settings as immutable for that request. `DirectMessage` and compatibility/internal foreground origins continue to render a normal in-thread turn. This decision comes from the gateway thread contract; client shells must not infer it from sidebar visibility or implement separate desktop and mobile rules.
+
+## Identity and collaboration projections
+
+The shared client owns session, capability, member, invitation, participant, message-revision, read-cursor, and task-notification projections. Shells render these projections and invoke request helpers; they do not decide whether a principal can manage a member or edit a message.
+
+Access changes invalidate the relevant projections. A session revocation clears connection state. A capability revision reloads the global, workspace, or thread snapshot. A participant or member change refreshes the directory and affected thread. A message edit or delete updates the message revision state without treating an old timeline row as a new turn.
+
+Agent authorship is also a shared projection. Timeline rows carry the presentation captured when the agent authored the work. The client must not replace that historical presentation with the agent's current profile.
+
+## File and markdown navigation
+
+Shared markdown parsing produces a bounded `MarkdownDocument` representation for rich message rendering. Workspace file links remain data, not local paths. Desktop identifies local file targets and passes them to its configured OS opener. Mobile and FFI shells send the thread, turn, item, and link target to the gateway, receive a short-lived thread-scoped view grant, and fetch the text through authenticated storage transport. Web URLs use shell-specific URL handling and are shown with a globe indicator.
+
+Artifact transfers use the same transport abstraction but a different storage identity. The shared client handles authenticated HTTP, Range and ETag resume, size checks, and final content verification; the shell owns the native cache, source viewer, browser, or reveal action.
 
 ## Voice planning
 
@@ -149,6 +163,8 @@ The client must not insert gateway transcription text into the draft. Successful
 - `provider_list`, `provider_list_models`, `provider_model_display`;
 - `reasoning_effort_rows` for model-specific reasoning effort picker rows;
 - `cli_runtime_list`, `cli_runtime_list_models`, `cli_runtime_thread_binding_get`, `cli_runtime_turn_steer`;
+- `auth_me`, `auth_refresh`, `auth_session_list`, member and invitation projection helpers;
+- `thread_file_view_grant_create` and patch-history read helpers for source navigation and file-change history;
 - `voice_status`, `voice_session_start`, `voice_audio_chunk`, `voice_session_finalize`, `voice_session_cancel`, and `prepare_voice_composer_snapshot`;
 - `composer_*` helpers for attachments, skills, MCP capabilities, permission modes, and turn preparation;
 - `thread_tree_refresh`, `agents_doc_get`, `agents_doc_save`, `active_thread_*`.

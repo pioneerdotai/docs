@@ -15,25 +15,25 @@ The default gateway listener is:
 ws://localhost:17878
 ```
 
-The gateway accepts WebSocket text frames containing JSON-RPC requests. Server responses and notifications are also WebSocket text frames. A small number of upload paths use binary frames; those are documented on the relevant feature page.
+The gateway accepts WebSocket text frames containing JSON-RPC requests. Server responses and notifications are also WebSocket text frames. A small number of upload paths use binary frames; those are documented on the relevant feature page. The same gateway also exposes unauthenticated operational HTTP endpoints, `/health`, `/ready`, and `/health/native`; their readiness contract is described in [Observability and runtime maintenance](/architecture/observability).
 
 ## Authentication
 
-The WebSocket handshake must include a bearer token:
+The WebSocket handshake uses an access credential from a device session:
 
 ```http
-Authorization: Bearer <token>
+Authorization: Bearer <access-credential>
 ```
 
-The token is a gateway superuser JWT. You can issue one from the CLI:
+Create a pending client device on the gateway host with:
 
 ```bash
-pioneer issue-superuser-token
+pioneer device create
 ```
 
-Tokens are validated during the WebSocket handshake. A missing or invalid bearer token rejects the connection with HTTP `401`.
+The command prints a short-lived activation code. Enter it in the desktop or mobile gateway setup flow. The client exchanges the code through the restricted `auth/device/activate` method and stores the returned access and refresh credentials in its platform keystore. Clients refresh the access credential with `auth/refresh` and can revoke a session with `auth/session/revoke` or `auth/logout`.
 
-The superuser JWT signing material is stored in the gateway keystore. Rotate it with `pioneer secrets rotate-jwt-token superuser`; existing superuser bearer tokens become invalid and must be reissued.
+The gateway validates the access credential during the WebSocket handshake. A missing, expired, revoked, or invalid credential rejects the connection with HTTP `401`. The gateway keeps signing material internal; clients never mint or rotate it. See [Authentication and authorization](/protocol/auth) for the credential exchange and [Identity and authentication](/architecture/identity-and-authorization) for session and capability state.
 
 ## Request envelope
 
@@ -181,10 +181,10 @@ When implementing a client, use this reference for behavior and the generated sc
     Provider listing, model listing, and API key management.
   </Card>
   <Card title="CLI Runtime" href="/protocol/cli-runtime">
-    Codex CLI runtime listing, model catalogs, thread bindings, approvals, login, review, compaction, fork, and turn steering.
+    Codex CLI and Claude Code runtime listing, model catalogs, thread bindings, approvals, login, review, compaction, fork, and turn steering.
   </Card>
   <Card title="Settings" href="/protocol/settings">
-    Gateway-scoped general, memory, thread-context, CLI runtime, and remote-access settings read/update methods.
+    Gateway-scoped general, memory, self-improvement, thread-context, CLI runtime, remote-access, and voice-input settings read/update methods.
   </Card>
   <Card title="Skills" href="/protocol/skills">
     Skill upload, install, update, uninstall, policy, health, and catalog notifications.
@@ -200,5 +200,14 @@ When implementing a client, use this reference for behavior and the generated sc
   </Card>
   <Card title="Artifacts" href="/protocol/artifacts">
     Workspace file upload, listing, preview reads, downloads, bindings, artifact notifications, and model-facing artifact read behavior.
+  </Card>
+  <Card title="Authentication and access" href="/protocol/auth">
+    Device activation, sessions, invitations, membership, profile updates, and capability snapshots.
+  </Card>
+  <Card title="Agent domain" href="/protocol/agent-domain">
+    Agent identities, authored work, delegation routes, and agent execution projections.
+  </Card>
+  <Card title="Patch history" href="/protocol/patch-history">
+    Authorized file mutation, exact patch records, scoped history queries, and filesystem view grants.
   </Card>
 </CardGroup>

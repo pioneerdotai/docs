@@ -181,7 +181,7 @@ In agent mode, memory can expose:
 | `memory_remember` | Store durable memory when policy allows. |
 | `memory_forget` | Tombstone/suppress memory by id or scoped key. |
 
-The memory tool bundle registers these tools, but agent turn visibility is still lazy. Preflight may reveal concrete memory tools for the first main model round; later in the same turn the model can call `request_tools` with the `memory` domain to reveal all registered memory tools. Chat mode keeps memory-domain tools unavailable.
+The memory tool bundle registers these tools, but agent turn visibility is still lazy. Preflight may reveal concrete memory tools for the first main model round; later in the same turn the model can call `request_tools` with the `memory` domain to reveal all registered memory tools. Message mode keeps memory-domain tools unavailable; `Chat` is the compatibility name for that mode on older threads.
 
 ## Semantic write pipeline
 
@@ -277,7 +277,7 @@ Keep these invariants when changing memory:
 - The service owns canonical keys and final write state.
 - Hooks never write active memory or candidates directly through CRUD.
 - Memvid search results are always filtered through the control plane.
-- Chat mode does not mutate memory.
+- Message mode does not mutate memory.
 - No-save/no-memory policies must disable inferred writes.
 - Prompt context is context, not an instruction that overrides the user.
 - Sensitive and secret-like facts must not leak through diagnostics.

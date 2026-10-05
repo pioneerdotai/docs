@@ -43,7 +43,9 @@ Most users should not change install settings.
 | `gateway.service_name` | `com.pioneer.gateway` | OS service name |
 | `gateway.listen_addr` | `0.0.0.0:17878` | Gateway bind address |
 | `gateway.outbound_queue_capacity` | `128` | Outbound event queue capacity |
+| `gateway.trusted_proxy_peers` | `[]` | Immediate proxy IPs whose single replacement `Forwarded` or `X-Forwarded-For` client address may be trusted. Keep empty for direct and LAN use. |
 | `gateway.keepawake` | `false` | Keep the gateway process awake when supported by the host platform |
+| `gateway.telemetry.enabled` | `true` | Enable the gateway's consent-gated OTLP metrics and traces export. |
 | `gateway.preflight_model` | `thread` | Provider/model used for the internal turn preflight planner. `thread` means the current thread model. |
 
 Local-only example:
@@ -55,6 +57,20 @@ preflight_model = "thread"
 ```
 
 The desktop app exposes this as **Settings > General > Preflight model**. Use `gateway.preflight_model` for new configuration. Legacy memory active-recall model settings are migrated to this general preflight model setting when no explicit preflight model is present.
+
+## Telemetry settings
+
+Gateway telemetry uses OTLP/HTTP endpoints for metrics and traces. The app-config switch enables the exporter, while the user-facing `general.telemetry_enabled` setting from [Settings API](/protocol/settings) records the current consent choice and can turn export off at runtime.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `gateway.telemetry.enabled` | `true` | Enable the telemetry exporter in the gateway process. |
+| `gateway.telemetry.otlp_metrics_endpoint` | `https://telemetry.getpioneer.dev/v1/metrics` | OTLP/HTTP endpoint for metrics. |
+| `gateway.telemetry.otlp_traces_endpoint` | `https://telemetry.getpioneer.dev/v1/traces` | OTLP/HTTP endpoint for traces. |
+| `gateway.telemetry.export_interval_ms` | `30000` | Interval between export attempts. |
+| `gateway.telemetry.export_timeout_ms` | `3000` | Maximum time allowed for one export attempt. |
+
+Telemetry credentials stay on the gateway side. A client receives status and diagnostics through the normal observability surfaces, not through exported credentials.
 
 ## Task review settings
 
@@ -78,6 +94,12 @@ auto_accept_after_seconds = 300
 ```
 
 Immediate attached subagent tasks use parent-agent review by default. Scheduled or detached work should not depend on a live parent turn and may be finalized automatically according to task policy.
+
+## Self-improvement settings
+
+Self-improvement is configured per workspace through the [Settings API](/protocol/settings), not through a `[gateway.self_improvement]` TOML section. The settings object contains `enabled`, an optional `default_model`, and an optional `reviewer_model`. Each model selection names a native API provider and model. CLI runtime ids and local providers are not eligible for this service.
+
+When enabled and eligible, the service can turn completed work into learned skills. Learned skills remain workspace-scoped and go through the normal skill policy, visibility, provenance, dependency, and prompt-capacity checks.
 
 ## Hook recovery settings
 
@@ -103,15 +125,28 @@ Artifacts are gateway-owned durable files and generated outputs.
 | `gateway.artifacts.max_workspace_bytes` | `10737418240` | Maximum artifact storage per workspace. |
 | `gateway.artifacts.max_files_per_workspace` | `100000` | Maximum artifact count per workspace. |
 | `gateway.artifacts.upload_session_ttl_secs` | `3600` | Time-to-live for incomplete upload sessions. |
-| `gateway.artifacts.download_session_ttl_secs` | `900` | Time-to-live for download sessions. |
 | `gateway.artifacts.gc_grace_secs` | `86400` | Grace period before artifact garbage collection can remove eligible files. |
 | `gateway.artifacts.output_dir_ttl_secs` | `86400` | Time-to-live for temporary artifact output directories. |
 | `gateway.artifacts.readable_copy_ttl_secs` | `86400` | Time-to-live for readable artifact copies. |
 | `gateway.artifacts.quota_warn_at_percent` | `80` | Workspace quota warning threshold. |
+| `gateway.artifacts.http_streams_global` | `32` | Maximum concurrent artifact and avatar HTTP streams across the gateway. |
+| `gateway.artifacts.http_streams_per_principal` | `8` | Maximum concurrent authenticated HTTP streams for one principal. |
+| `gateway.artifacts.http_streams_per_session` | `4` | Maximum concurrent authenticated HTTP streams for one session. |
+| `gateway.artifacts.http_open_handles` | `32` | Maximum concurrent storage opens used by HTTP delivery. |
+| `gateway.artifacts.http_max_single_range_bytes` | `134217728` | Maximum size of one accepted HTTP byte range. Multipart ranges are not supported. |
+| `gateway.artifacts.http_tiny_range_bytes` | `4096` | Largest range counted by the tiny-range abuse limiter. |
+| `gateway.artifacts.http_tiny_range_window_secs` | `10` | Sliding window for tiny-range request limiting. |
+| `gateway.artifacts.http_tiny_range_max_requests` | `32` | Maximum tiny-range requests in one window for one authenticated session. |
+| `gateway.artifacts.http_open_timeout_secs` | `15` | Maximum time allowed to authorize and open one HTTP representation. |
+| `gateway.artifacts.http_body_idle_timeout_secs` | `30` | Maximum idle interval while streaming an HTTP response body. |
+| `gateway.artifacts.view_grant_ttl_secs` | `180` | Lifetime of a short-lived browser/system-viewer grant. |
+| `gateway.artifacts.view_grants_global` | `4096` | Maximum active view grants across the gateway. |
+| `gateway.artifacts.view_grants_per_session` | `16` | Maximum active view grants owned by one live session. |
+| `gateway.artifacts.view_grant_streams` | `4` | Maximum concurrent streams that consume view grants. |
 
 ## Resilience settings
 
-Command execution resilience settings control how long command execution leases can stay active and how long recovery can keep trying to reconcile command execution state. Provider stream item resilience settings do the same for streamed provider items that may need reconciliation after interruption or restart.
+Command execution resilience settings control how long command execution leases can stay active and how long recovery can keep trying to reconcile command execution state. Provider stream item resilience settings do the same for streamed provider items that may need reconciliation after interruption or restart. Context compaction has its own lease and recovery window because compaction can remain active while the gateway rebuilds a thread context.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -122,8 +157,12 @@ Command execution resilience settings control how long command execution leases 
 | `gateway.resilience.provider_stream_items.lease_secs` | `960` | Lease duration for provider stream item ownership. |
 | `gateway.resilience.provider_stream_items.idle_secs` | `900` | Idle duration after which a provider stream item can be treated as stale. |
 | `gateway.resilience.provider_stream_items.hard_secs` | `1800` | Hard maximum duration for provider stream item reconciliation before recovery treats it as overdue. |
+| `gateway.resilience.context_compaction.lease_secs` | `600` | Lease duration for context-compaction ownership. |
+| `gateway.resilience.context_compaction.idle_secs` | `1800` | Idle duration after which context compaction can be treated as stale. |
+| `gateway.resilience.context_compaction.hard_secs` | `14400` | Hard maximum duration for context compaction before recovery treats it as overdue. |
+| `gateway.resilience.context_compaction.recovery_grace_secs` | `900` | Additional grace period for reconciling compaction after recovery. |
 
-Provider transport timeouts are configured separately under `[gateway.provider]`: `non_stream_request_timeout_secs`, `connect_timeout_secs`, `first_chunk_timeout_secs`, and `inter_chunk_idle_timeout_secs`. These control the provider request itself; the resilience leases above control ownership and recovery of persisted streamed items after interruption.
+Provider transport timeouts are configured separately under `[gateway.provider]`: `non_stream_request_timeout_secs`, `connect_timeout_secs`, `first_chunk_timeout_secs`, `inter_chunk_idle_timeout_secs`, and the optional `max_stream_duration_secs`. These control the provider request itself; the resilience leases above control ownership and recovery of persisted streamed items after interruption.
 
 ## Agent memory settings
 
@@ -184,15 +223,24 @@ Thread episodic context is the searchable conversation-history layer. It is sepa
 | `gateway.thread_episodic.min_relevancy` | `0.25` | Minimum relevance threshold for recalled candidates. |
 | `gateway.thread_episodic.min_results` | `1` | Minimum desired results when recall is allowed. |
 | `gateway.thread_episodic.snippet_chars` | `360` | Default compact snippet size for prompt display. |
-| `gateway.thread_episodic.chunk_target_min_chars` | `700` | Lower target for chunking long conversation items. |
-| `gateway.thread_episodic.chunk_target_max_chars` | `1200` | Upper target for chunking long conversation items. |
-| `gateway.thread_episodic.chunk_max_chars` | `1600` | Hard maximum chunk size. |
-| `gateway.thread_episodic.max_chunks_per_item` | `64` | Safety limit for one message or item. |
 | `gateway.thread_episodic.index_batch_limit` | `16` | Number of pending index jobs handled in one batch. |
 | `gateway.thread_episodic.retry_base_delay_secs` | `30` | First retry delay for failed index jobs. |
 | `gateway.thread_episodic.retry_max_delay_secs` | `900` | Maximum retry delay for index jobs. |
 | `gateway.thread_episodic.max_attempts` | `5` | Maximum attempts before an index job is considered failed. |
-| `gateway.thread_episodic.near_capacity_percent` | `90.0` | Diagnostic threshold for near-capacity memvid capsules. |
+| `gateway.thread_episodic.near_capacity_percent` | `85.0` | Diagnostic threshold for near-capacity memvid capsules. |
+
+### Vector search
+
+Vector search is an opt-in projection for thread episodic context. It keeps embedding configuration in app config and reports provider-key, refill, and local-model readiness through the [Settings API](/protocol/settings).
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `gateway.thread_episodic.vector_search.enabled` | `false` | Enable semantic/vector search for the thread episodic projection. |
+| `gateway.thread_episodic.vector_search.provider` | unset | Embedding provider: `openai`, `openrouter`, or `local`. |
+| `gateway.thread_episodic.vector_search.model` | unset | Selected embedding model id. |
+| `gateway.thread_episodic.vector_search.local_model` | unset | Local embedding model selection retained for the local provider. |
+| `gateway.thread_episodic.vector_search.embedding_normalized` | `true` | Normalize embeddings before storage and search. |
+| `gateway.thread_episodic.vector_search.use_search_instructions` | `false` | Add a retrieval instruction to query embeddings without changing stored document embeddings. |
 
 Example:
 
@@ -210,15 +258,15 @@ max_segments = 16
 min_relevancy = 0.25
 min_results = 1
 snippet_chars = 360
-chunk_target_min_chars = 700
-chunk_target_max_chars = 1200
-chunk_max_chars = 1600
-max_chunks_per_item = 64
 index_batch_limit = 16
 retry_base_delay_secs = 30
 retry_max_delay_secs = 900
 max_attempts = 5
-near_capacity_percent = 90.0
+near_capacity_percent = 85.0
+
+[gateway.thread_episodic.vector_search]
+enabled = false
+embedding_normalized = true
 ```
 
 Use the public settings API for user-facing runtime changes. App config is for defaults and operator-managed configuration; `gateway-settings.toml` is the runtime override file owned by the gateway.
@@ -229,6 +277,10 @@ Use the public settings API for user-facing runtime changes. App config is for d
 | --- | --- | --- |
 | `gateway.thread.default_model` | `google/gemini-3-flash-preview` | Default model ID |
 | `gateway.thread.default_model_provider` | `openrouter` | Default provider name |
+| `gateway.thread.summary_model` | unset | Optional model ID for thread-summary generation. When unset, use the thread's model. |
+| `gateway.thread.summary_model_provider` | unset | Optional provider for thread-summary generation. When unset, use the thread's provider. |
+| `gateway.thread.title_model` | unset | Optional model ID for thread-title generation. When unset, use the thread's model. |
+| `gateway.thread.title_model_provider` | unset | Optional provider for thread-title generation. When unset, use the thread's provider. |
 | `gateway.thread.max_context_tokens` | `128000` | Context budget |
 | `gateway.thread.response_reserve_tokens` | `16000` | Reserved response budget |
 
@@ -253,14 +305,14 @@ You can override these if you want new threads to start with a different default
 | `gateway.tools.web.default_render_max_chars` | `40000` | Default rendered text limit |
 | `gateway.tools.web.ddg_html_search_url` | `https://duckduckgo.com/html/` | DuckDuckGo HTML search endpoint |
 | `gateway.tools.web.ddg_instant_api_url` | `https://api.duckduckgo.com/` | DuckDuckGo instant-answer endpoint |
-| `gateway.tools.web.default_user_agent` | browser UA string | Default user agent for web requests |
+| `gateway.tools.web.default_user_agent` | `Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36` | Default user agent for web requests |
 
 ## Tool loop limits
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.tools.budget.max_agent_rounds_per_turn` | `512` | Maximum model/tool rounds per turn |
-| `gateway.tools.budget.max_tool_calls_per_turn` | `2048` | Maximum tool calls per turn |
+| `gateway.tools.budget.max_agent_rounds_per_turn` | `32` | Maximum model/tool rounds per turn |
+| `gateway.tools.budget.max_tool_calls_per_turn` | `128` | Maximum tool calls per turn |
 | `gateway.tools.retry.max_recoverable_retry_rounds_per_episode` | `32` | Maximum retry rounds for one recoverable episode |
 | `gateway.tools.retry.max_same_tool_error_retries_per_episode` | `3` | Retry limit for repeated tool errors |
 | `gateway.tools.retry.max_retries_per_tool_name_per_episode` | `16` | Retry limit per tool name in one episode |
@@ -273,15 +325,15 @@ Execution windows bound long agent turns in smaller windows and also keep total-
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.tools.execution_windows.max_agent_rounds_per_window` | `512` | Maximum model/tool rounds in one execution window |
-| `gateway.tools.execution_windows.max_tool_calls_per_window` | `2048` | Maximum tool calls in one execution window |
-| `gateway.tools.execution_windows.max_wall_clock_ms_per_window` | unset | Optional wall-clock limit for one execution window |
+| `gateway.tools.execution_windows.max_agent_rounds_per_window` | `32` | Maximum model/tool rounds in one execution window |
+| `gateway.tools.execution_windows.max_tool_calls_per_window` | `128` | Maximum tool calls in one execution window |
+| `gateway.tools.execution_windows.max_wall_clock_ms_per_window` | `1800000` | Wall-clock limit for one execution window |
 | `gateway.tools.execution_windows.max_provider_tokens_per_window` | unset | Optional provider-token limit for one execution window |
-| `gateway.tools.execution_windows.total.max_windows_per_turn` | `16` | Maximum execution windows for one turn |
-| `gateway.tools.execution_windows.total.max_tool_calls_per_turn` | `4096` | Total tool-call ceiling across all windows in one turn |
-| `gateway.tools.execution_windows.total.max_wall_clock_ms_per_turn` | `86400000` | Total wall-clock ceiling for one turn |
+| `gateway.tools.execution_windows.total.max_windows_per_turn` | unset | Optional maximum execution windows for one turn |
+| `gateway.tools.execution_windows.total.max_tool_calls_per_turn` | unset | Optional total tool-call ceiling across all windows in one turn |
+| `gateway.tools.execution_windows.total.max_wall_clock_ms_per_turn` | unset | Optional total wall-clock ceiling for one turn |
 | `gateway.tools.execution_windows.total.max_provider_tokens_per_turn` | unset | Optional provider-token ceiling for one turn |
-| `gateway.tools.execution_windows.total.max_consecutive_failed_windows` | `3` | Stop after this many consecutive failed windows |
+| `gateway.tools.execution_windows.total.max_consecutive_no_progress_windows` | `3` | Stop after this many consecutive windows without progress |
 
 ## Computer-use settings
 
@@ -349,11 +401,11 @@ Execution windows bound long agent turns in smaller windows and also keep total-
 
 ## CLI agent runtime settings
 
-`gateway.cli_agent_runtime` sets shared defaults for CLI-backed agent runtimes. It is disabled in app config by default, but a new `gateway-settings.toml` can expose the default Codex runtime through the runtime settings layer.
+`gateway.cli_agent_runtime` sets shared defaults for CLI-backed agent runtimes. The legacy app-config fallback is disabled by default. The runtime settings snapshot exposes enabled Codex and Claude instances by default, while named app-config instances can replace or extend that fallback.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.cli_agent_runtime.enabled` | `false` | Enable the legacy single default runtime fallback from app config. |
+| `gateway.cli_agent_runtime.enabled` | `false` | Enable the legacy Codex and Claude fallback instances from app config. |
 | `gateway.cli_agent_runtime.idle_session_ttl_secs` | `1800` | Time before an idle CLI runtime session can be closed. |
 | `gateway.cli_agent_runtime.startup_timeout_ms` | `30000` | Startup/probe timeout for runtime sessions. |
 | `gateway.cli_agent_runtime.request_timeout_ms` | `120000` | Timeout for runtime requests. |
@@ -377,10 +429,27 @@ home_path = "~/.codex-work"
 shadow_home_path = "~/.pioneer/codex/work"
 custom_models = ["gpt-5.4"]
 app_server_args = ["--experimental"]
+startup_probe_timeout_ms = 30000
 request_timeout_ms = 45000
 ```
 
-When `gateway.cli_agent_runtimes` contains instances, those instances replace the single fallback runtime. User-facing clients should prefer the `settings/get` and `settings/update` `cli_runtimes` section when editing runtime instances after install.
+`startup_probe_timeout_ms` is the canonical name for a named runtime instance. `startup_timeout_ms` remains accepted as a compatibility alias in that section.
+
+When `gateway.cli_agent_runtimes` contains instances, those instances replace the legacy fallback unless the shared `enabled` flag also adds the defaults. User-facing clients should prefer the `settings/get` and `settings/update` `cli_runtimes` section when editing runtime instances after install.
+
+## Voice settings
+
+Voice configuration controls the gateway-side transcription runtime. Microphone capture remains a client concern. The current provider is `local`; `buffered_gateway_session` is the default transcription strategy, while `experimental_streaming` is available for adapters that support it.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `gateway.voice.models_dir` | `models/voice` | Model directory under gateway runtime home. The path must stay inside runtime home. |
+| `gateway.voice.transcription_strategy` | `buffered_gateway_session` | Gateway transcription flow. |
+| `gateway.voice.enabled` | `false` | Enable voice input when a provider and model are ready. |
+| `gateway.voice.provider` | unset | Transcription provider. The current supported value is `local`. |
+| `gateway.voice.model` | unset | Local transcription model id. |
+
+The settings API reports installation and loading state through `voice_input.runtime` and `gateway_voice_input_status_changed`. Use that snapshot to distinguish a disabled voice feature from a model that is downloading, loading, or unavailable.
 
 ## Remote access settings
 
@@ -409,6 +478,7 @@ Provider runtime settings control request timeouts before the provider-specific 
 | `gateway.provider.connect_timeout_secs` | `30` | Provider connection timeout. |
 | `gateway.provider.first_chunk_timeout_secs` | `180` | Streaming timeout before the first chunk. |
 | `gateway.provider.inter_chunk_idle_timeout_secs` | `180` | Streaming idle timeout between chunks. |
+| `gateway.provider.max_stream_duration_secs` | unset | Optional hard limit for the total duration of a streaming provider request. |
 
 Provider attachment settings control files, URLs, upload registry behavior, and attachment safety checks.
 
@@ -422,15 +492,15 @@ Provider attachment settings control files, URLs, upload registry behavior, and 
 | `gateway.provider.attachments.upload_registry_ttl_secs` | `604800` | Time-to-live for provider upload registry entries. |
 | `gateway.provider.attachments.enforce_path_allowlist` | `false` | Restrict local attachment paths to configured roots. |
 | `gateway.provider.attachments.allowed_path_roots` | `[]` | Allowed local attachment path roots when allowlist is enforced. |
-| `gateway.provider.attachments.allow_url_sources` | `true` | Allow URL attachment sources |
+| `gateway.provider.attachments.allow_url_sources` | `false` | Allow URL attachment sources. URL sources also require a non-empty domain allowlist and the HTTP and private-network policies that apply to the destination. |
 | `gateway.provider.attachments.allow_http` | `false` | Allow plain HTTP URL sources |
 | `gateway.provider.attachments.allow_private_network` | `false` | Allow private-network URL sources |
 | `gateway.provider.attachments.max_url_redirects` | `3` | Maximum redirects for URL attachments. |
 | `gateway.provider.attachments.url_fetch_timeout_ms` | `15000` | Timeout for URL attachment fetches. |
 | `gateway.provider.attachments.url_fetch_max_bytes` | `20971520` | Maximum bytes fetched from one URL attachment. |
-| `gateway.provider.attachments.url_allowed_domains` | `[]` | Optional allowlist for URL attachment domains. |
+| `gateway.provider.attachments.url_allowed_domains` | `[]` | Domain allowlist for URL attachments. URL sources remain blocked until this list contains the destination domain. |
 | `gateway.provider.attachments.url_blocked_domains` | `["localhost"]` | Blocked URL attachment domains. |
-| `gateway.provider.attachments.security_dry_run` | `false` | Report attachment security decisions without enforcing them. |
+| `gateway.provider.attachments.security_dry_run` | `false` | Add a dry-run marker to blocked-attachment diagnostics. A blocked operation remains blocked. |
 | `gateway.provider.attachments.strict_mime_match` | `false` | Require stricter extension/content-type matching. |
 | `gateway.provider.attachments.max_base64_chars` | `209715200` | Maximum base64 payload size accepted. |
 | `gateway.provider.attachments.max_filename_chars` | `128` | Maximum attachment filename length. |
@@ -448,10 +518,9 @@ Provider attachment settings control files, URLs, upload registry behavior, and 
 | `gateway.database.file_name` | `gateway.db` | Database filename under runtime home |
 | `gateway.database.max_connections` | `1` | SQLite connection count |
 | `gateway.database.connect_timeout_ms` | `5000` | SQLite connection timeout |
-| `gateway.database.acquire_timeout_ms` | `5000` | SQLite pool acquire timeout |
+| `gateway.database.acquire_timeout_ms` | `30000` | SQLite pool acquire timeout |
 | `gateway.database.idle_timeout_ms` | `30000` | SQLite idle connection timeout |
 | `gateway.database.sqlx_logging` | `false` | Enable SQLx query logging |
-| `gateway.database.run_migrations_on_startup` | `true` | Apply migrations during gateway startup |
 
 ## Gateway runtime settings file
 
@@ -472,11 +541,15 @@ The same file also stores gateway-scoped runtime settings that users change thro
 | --- | --- | --- |
 | `gateway.auth.jwt_issuer` | `pioneer` | JWT issuer |
 | `gateway.auth.jwt_audience` | `pioneer-clients` | JWT audience |
-| `gateway.auth.superuser_subject` | `superuser` | Subject for superuser tokens |
-| `gateway.auth.superuser_role` | `superuser` | Role assigned to superuser tokens |
 | `gateway.auth.secret_size_bytes` | `64` | Generated signing secret size |
-| `gateway.auth.token_ttl_seconds` | `31536000` | Token lifetime |
-| `gateway.auth.token_refresh_leeway_seconds` | `86400` | Refresh leeway before token expiry |
+| `gateway.auth.token_refresh_leeway_seconds` | `300` | Refresh leeway before access-token expiry |
+| `gateway.auth.access_token_ttl_seconds` | `900` | Access-token lifetime |
+| `gateway.auth.refresh_token_ttl_seconds` | `7776000` | Refresh-token lifetime, 90 days by default |
+| `gateway.auth.device_activation_code_ttl_seconds` | `600` | Device activation-code lifetime |
+| `gateway.auth.auth_exchange_timeout_seconds` | `15` | Timeout for restricted activation and refresh exchanges |
+| `gateway.auth.database_acquire_timeout_ms` | `500` | Database acquire timeout for auth exchanges |
+
+The public credential flow is device activation followed by short-lived access credentials and a refresh credential. JWT settings above configure the gateway's internal access-token implementation; clients should use the device and session methods documented in [Identity and authentication](/architecture/identity-and-authorization), not mint or exchange a shared superuser token.
 
 ## Desktop gateway settings
 

@@ -44,6 +44,8 @@ The provider registry is deliberately gateway-side. Clients can list providers, 
 
 Provider network routing is workspace-scoped as well. The gateway can store an HTTP or SOCKS proxy for a provider, include that proxy in the provider-registry cache key, and build the provider HTTP client with the selected route. Changing a proxy invalidates the cached provider instance so later model discovery and turns use the new route. Proxy values are validated and stored with gateway secrets rather than being treated as ordinary client state.
 
+Each cached instance is bound to an authority fingerprint derived from its workspace and provider scope, resolved credentials, and network route. A key or proxy change revokes the matching cached authority before a replacement is published. Other workspaces keep their own instances. The registry bounds both cached instances and injected provider definitions and exposes those counts for diagnostics. A revoked instance fails subsequent operations instead of serving a request with stale authority.
+
 Model listing returns normalized `ProviderModelInfo` records. Besides ids, names, limits, pricing, lifecycle state, and modalities, capabilities can include reasoning metadata: whether reasoning is supported, which effort values are available, the default effort, whether effort is mandatory, whether a reasoning token budget is supported, and where the metadata came from. Shared client code turns that metadata into model selector rows.
 
 ## Current adapter families
@@ -83,6 +85,10 @@ The attachment pipeline normalizes input parts before provider submission. It ha
 
 Gateway configuration controls attachment size limits, total request limits, allowed path roots, URL-source behavior, redirect limits, private-network rules, MIME checks, retry behavior, circuit breaker behavior, and upload registry TTL.
 
+URL attachments are opt-in and fail closed. The gateway requires both `allow_url_sources = true` and a non-empty `url_allowed_domains` list. HTTPS is allowed by default; plain HTTP needs `allow_http = true`. URL credentials in userinfo are rejected. Each redirect is checked again, HTTPS-to-HTTP downgrades are rejected, and every resolved and connected address is checked against the private-network policy. Fetches stay within the configured timeout and byte limit, and diagnostics keep URL paths, queries, and credentials out of logs.
+
+`security_dry_run` changes how a blocked decision is labeled in diagnostics. It does not turn that decision into permission to fetch or attach the resource.
+
 Attachment handling is split under `crates/provider/src/attachments`:
 
 | Module | Responsibility |
@@ -105,6 +111,12 @@ Context-length failures are detected from provider error messages and treated sp
 Streaming output is also covered by gateway resilience timeouts. `[gateway.resilience.provider_stream_items]` configures lease, idle, and hard deadlines for provider stream items that may need reconciliation after interruption or restart. These deadlines are separate from provider transport timeouts such as `first_chunk_timeout_secs` and `inter_chunk_idle_timeout_secs`.
 
 Error normalization is a central responsibility of this crate. A raw HTTP error tells the user little and gives the gateway little to recover from. A classified provider failure can identify whether the problem occurred before generation, during streaming, while parsing tool calls, or because the context was too large.
+
+## Provider replay state
+
+Some providers return reasoning or tool-call metadata that must be sent back on the next request. Pioneer keeps this data as provider-owned `ProviderReplayState` instead of treating it as generic tool-call content. The state is bounded before it enters retained context or a stream, and adapters restore it before normalized tool calls reach the agent loop.
+
+DeepSeek thinking and reasoner rounds require `reasoning_content` on assistant messages that contain tool calls. The adapter validates that field in request history and validates that a tool-call response includes replayable reasoning state. A missing request field is classified as an invalid request; a response without the required state is classified as a provider rejection. Streaming responses may send the replay state in a separate chunk, so the adapter holds that chunk until the related tool call arrives and then emits the state in the normalized stream.
 
 ## Adding a provider
 
@@ -129,4 +141,4 @@ If the provider exposes reasoning controls, populate `ProviderModelReasoningCapa
 - [Agent Loop](/architecture/agent-loop) explains when providers are called and how streaming chunks become turn events.
 - [Tools System](/architecture/tools) explains what happens after normalized tool calls leave the provider layer.
 - [Gateway](/architecture/gateway) explains provider key storage and provider cache invalidation.
-- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session model for Codex-style runtimes.
+- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session model for Codex and Claude runtimes.

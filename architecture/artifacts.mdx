@@ -18,9 +18,9 @@ Artifacts also participate in conversation continuity. Pioneer does not keep re-
 | `crates/crud` | All artifact database reads and writes through `CrudStore`; no gateway handler should bypass this layer. |
 | `crates/entity` | SeaORM entities for artifact tables. |
 | `crates/migration` | Artifact schema creation and rollback. |
-| `crates/gateway` | JSON-RPC handlers, WebSocket upload/download sessions, explicit agent artifact registration tools, notifications, and provider attachment normalization. |
-| `crates/desktop` | Thread artifacts panel, timeline chips, preview cache, local download/open/reveal actions, and composer reuse. |
-| `crates/config` | Artifact storage, staging, quota, upload, download, and projection defaults. |
+| `crates/gateway` | Axum `/storage/...` delivery, JSON-RPC metadata and upload handlers, WebSocket upload sessions, explicit agent artifact registration tools, notifications, and provider attachment normalization. |
+| `crates/desktop` | Thread artifacts panel, timeline chips, authenticated HTTP cache/download/open/reveal actions, and composer reuse. |
+| `crates/config` | Artifact storage, staging, quota, upload, HTTP stream, view-grant, and projection defaults. |
 
 ## Storage layout
 
@@ -46,7 +46,7 @@ The staging directory is exposed to the model and tools as `PIONEER_ARTIFACT_OUT
 
 The storage key is derived from the SHA-256 digest. The physical store deduplicates identical blobs inside the same workspace and validates existing blobs before reusing them.
 
-Desktop preview files are separate. The desktop writes derived preview variants under its own runtime home at `previews/artifacts` and prunes that cache when it exceeds 512 MB. Those files are not authoritative and can be deleted without losing artifacts.
+Desktop artifact files are separate. The desktop stores verified immutable content in its own disposable artifact cache and prunes it according to local cache policy. Those files are not authoritative and can be deleted without losing artifacts.
 
 ## Database model
 
@@ -114,9 +114,9 @@ Clients should treat projection state independently from artifact state. An arti
 
 The desktop app never reads the gateway filesystem directly. This is required for remote gateways.
 
-For uploads, the desktop streams local bytes to the gateway and the gateway persists them as artifacts. For downloads and open/reveal actions, the desktop uses `artifact/download/*` to copy bytes from the gateway into a local cache or user-selected folder.
+For uploads, the desktop streams local bytes to the gateway and the gateway persists them as artifacts. For previews, downloads, and open/reveal actions, native clients use authenticated `GET`/`HEAD` requests under `/storage/...`, with Range/ETag resume and final size/SHA-256 verification. A browser or system viewer receives only a short-lived, session-bound `/storage/views/...` grant URL.
 
-Any new desktop artifact feature must use protocol methods. Do not add direct file-store access in the desktop layer.
+Any new desktop artifact feature must use the shared authenticated HTTP transport or the metadata/control protocol that owns the operation. Do not add direct file-store access in the desktop layer.
 
 ## Provider attachment reuse
 
@@ -184,6 +184,6 @@ The artifact boundary is designed for local and remote gateways:
 ## Related pages
 
 - [Artifacts User Guide](/desktop/artifacts) explains the desktop workflow.
-- [Artifacts API](/protocol/artifacts) documents JSON-RPC methods, binary chunk frames, and notifications.
+- [Artifacts API](/protocol/artifacts) documents JSON-RPC metadata/upload methods, HTTP reads, upload chunk frames, and notifications.
 - [Persistence Layer](/architecture/persistence) explains the broader database and `CrudStore` boundary.
 - [Provider Architecture](/architecture/providers) explains provider normalization and attachments.

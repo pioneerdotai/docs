@@ -142,17 +142,17 @@ export PATH="$HOME/.local/bin:$PATH"
 
 A local gateway usually appears in the desktop app automatically.
 
-For a remote gateway, first issue a token on the machine that runs the gateway:
+For a remote gateway, create a one-time device activation code on the machine that runs the gateway:
 
 ```bash
-pioneer issue-superuser-token
+pioneer device create
 ```
 
-Then add a gateway connection in the desktop app using the gateway host, port, and token. Give it a plain name you will recognize later, such as `Work Gateway`, `Home Server`, or `Sandbox`.
+Then add the gateway in the desktop or mobile app and enter the activation code. The code creates a client device and session on that gateway. It expires after a short time and is not a reusable gateway token. Give the connection a plain name you will recognize later, such as `Work Gateway`, `Home Server`, or `Sandbox`.
 
 The desktop app is a client. If it connects to a gateway on a server, tools run on that server. Turn permission modes and sandbox/resource policy determine which actions Pioneer allows, asks about, audits, or blocks there.
 
-Saved desktop gateway tokens are stored in the desktop keystore. The desktop registry stores token refs, not raw bearer tokens.
+The client stores its session credentials in the platform keystore. The desktop registry stores a reference to those credentials, not the raw access or refresh values.
 
 ## Bind address and port
 

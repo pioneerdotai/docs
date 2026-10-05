@@ -98,7 +98,7 @@ Large domain tools are registered in the same router but hidden until turn prefl
 | Domain | Tools |
 | --- | --- |
 | `memory` | `memory_search`, `memory_list`, `memory_get`, `memory_remember`, `memory_forget` |
-| `task` | `task_create`, `task_wait`, `task_cancel`, `task_update`, `task_detach`, `task_list`, `task_get`, `task_reschedule`, `task_pause`, `task_resume` |
+| `task` | `task_create`, `task_wait`, `task_result`, `task_accept`, `task_revise`, `task_cancel`, `task_update`, `task_detach`, `task_list`, `task_get`, `task_reschedule`, `task_pause`, `task_resume` |
 | `artifact` | `artifact_prepare`, `artifact_register` |
 | `computer_use` | `computer_use` |
 
@@ -106,7 +106,13 @@ Artifact tools are lazy-domain tools. `artifact_prepare` gives the model a safe 
 
 Shell execution uses unified sessions. `exec_command` can start a process and return either final output or a session id. `write_stdin` can continue an existing session. Active sessions are bounded and buffered so long-running commands do not grow memory without limit.
 
+One-shot shell invocations allow a five-second pipe-drain grace period after the child exits, times out, or reaches an output limit. This gives already-produced stdout and stderr time to reach the timeline. Reader cancellation ends the grace period even when a descendant keeps an inherited pipe open, so a leaked pipe cannot hold the invocation indefinitely. The stream and total-output budgets remain in force during the drain.
+
 Filesystem tools are intentionally direct: read files, list directories, search with grep-style behavior, and apply patches. Manual patch edits in Pioneer are routed through the patch tool path rather than ad hoc file rewriting. These handlers call the file policy checker before opening paths when a turn security snapshot is present.
+
+`apply_patch` is the native mutator for structured file changes. It plans a bounded sequence of additions, replacements, deletes, and moves against a virtual workspace, checks file versions and target locks, commits the plan, and reports the resulting patch history. Provider-specific file tools are adapted to this path when the runtime supports it; a provider aggregate is kept distinct when exact native observation is unavailable. See [Patch history](/architecture/patch-history).
+
+Filesystem admission also has a per-turn budget. The budget limits the amount of mutation and related observation that one turn can consume. A tool can be denied or paused when it reaches the limit even when the individual path is otherwise allowed. This prevents a loop from turning a valid write grant into unbounded filesystem work.
 
 Web tools are optional at runtime and controlled by gateway configuration. They can search, fetch, and download with limits. They call the network policy checker before network access; downloads also call the file policy checker before creating the destination file.
 
@@ -140,6 +146,8 @@ Skill tools are declared by installed skills and validated by the skills runtime
 Task tools are injected when task orchestration is available. They let an agent create attached tasks, wait for them, cancel them, detach them, and observe terminal child task results.
 
 Dynamic tools do not bypass the router. They use the same runtime and output projection path, and emit the same tool events as built-in tools. The agent loop can therefore handle shell commands, MCP calls, and skill functions through one execution contract.
+
+`task_result` is the task-domain read path for review content that is too large for one `task_wait` response or must be read again after recovery. It accepts the exact `candidateId` returned in `reviewRequired`, returns bounded text or JSON content with its byte count and hash, and returns a `nextCursor` when more content remains. The candidate id matters: a later revision creates a different candidate, so reading by task id could race with the review decision. The tool checks reviewer access and excludes extraction diagnostics, source runtime identifiers, host paths, and task configuration from the returned content.
 
 Dynamic extension tools that are not in the built-in domain map are independent of preflight domain selection and `request_tools`. If an MCP server or skill contributes a turn-specific tool, including through an explicit composer capability, the final visibility pass keeps it available as a dynamic extension when it is registered and has a handler.
 

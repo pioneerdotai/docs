@@ -15,26 +15,29 @@ The current mobile client includes:
 | Area | Mobile behavior |
 | --- | --- |
 | Gateways | Add, validate, activate, update, and remove remote gateway entries. |
-| Tokens | Store gateway access tokens in the platform secure store. |
+| Account and sessions | Activate the device, refresh access credentials, list sessions, and sign out from the platform secure store. |
 | Workspaces | Bootstrap, switch, create, and rename workspaces on the connected gateway. |
 | Threads | Load the thread tree, open thread timelines, send messages, stop turns, and keep an active thread projection. |
 | Models | List workspace API providers and supported CLI-backed model sources in one selector. |
 | CLI-backed turns | Show pending approvals or input requests for supported CLI-backed turns. |
 | Composer | Attach files, attach skills and MCP capabilities, choose a permission mode, send text turns, and use supported voice input flows. |
 | AGENTS.md | Read, save, and archive thread-tree instruction files. |
+| Collaboration | Accept invitations, manage members when authorized, manage thread participants, reply, mention members, and edit or delete your messages. |
+| Notifications | Read and acknowledge task result notifications. |
+| File links | Open authorized workspace files in a read-only source viewer, with the cited line and column when available. |
 | Preferences | Configure mobile UI preferences such as theme and language. |
 
-## Saved gateways and tokens
+## Saved gateways and sessions
 
-Mobile keeps a local list of saved gateways and stores gateway tokens separately in the platform secure store.
+Mobile keeps a local list of saved gateways and stores device-session credentials separately in the platform secure store.
 
-That means the visible gateway entry can be edited or removed without showing the raw token back in the UI. If a token is rotated on the gateway, update the saved mobile connection with the new token.
+The visible gateway entry can be edited or removed without showing raw credentials in the UI. Access credentials are short lived and refreshed through the session protocol. If the session is revoked, the app removes it from the active connection and asks you to activate the device again.
 
 ## Remote gateway first
 
 The mobile app currently manages remote gateway entries. It does not install, start, or supervise a local gateway process on the phone.
 
-For mobile use, run a gateway on a computer, workstation, server, or other reachable host. Then add it in the mobile app with its address and bearer token.
+For mobile use, run a gateway on a computer, workstation, server, or other reachable host. Then add it in the mobile app with its address and the one-time activation code created by `pioneer device create`.
 
 <Note>
   Tool calls, local paths, MCP servers, provider requests, and task execution happen on the gateway, not on the phone. Permission modes and sandbox/resource policy are enforced by that gateway.
@@ -58,5 +61,7 @@ The mobile app targets iOS and Android and uses the same eight UI locales as des
 - [Gateway Architecture](/architecture/gateway) explains what the mobile app connects to.
 - [Protocol Layer](/architecture/protocol) explains the client/gateway contract used by mobile and other clients.
 - [Protocol Introduction](/protocol/introduction) explains the protocol used by custom clients.
+- [Account and collaboration](/desktop/account-and-collaboration) explains activation, sessions, invitations, members, and message actions.
+- [File viewer](/desktop/file-viewer) explains how workspace file links are opened through the gateway.
 - [Voice API](/protocol/voice) documents mobile voice session control, binary audio chunks, and result notifications.
-- [CLI Runtime API](/protocol/cli-runtime) documents Codex CLI runtime listing, model selection, approvals, and steering.
+- [CLI Runtime API](/protocol/cli-runtime) documents Codex CLI and Claude Code runtime listing, model selection, approvals, and steering.

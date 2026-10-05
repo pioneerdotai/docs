@@ -3,7 +3,7 @@ title: "CLI Runtime API"
 description: "Listing CLI agent runtimes, selecting runtime models, binding Pioneer threads to native CLI threads, steering turns, handling approvals, and login flow."
 ---
 
-CLI runtimes let a Pioneer turn run through a local CLI-backed agent process instead of a direct model API provider. The current committed runtime implementation is Codex CLI through `pioneer-cli-agent-runtime`; the protocol enum also reserves a `claude` kind for future or in-progress runtime work.
+CLI runtimes let a Pioneer turn run through a local CLI-backed agent process instead of a direct model API provider. The current committed runtime adapters cover Codex CLI and Claude Code through `pioneer-cli-agent-runtime`. Each configured instance reports its own capabilities and readiness, so clients can use the same protocol for both runtimes.
 
 CLI runtimes are not `pioneer-provider` adapters. API providers expose `provider/*` methods. CLI runtimes expose `cli_runtime/*` methods and are selected as an execution backend on `turn/start`.
 
@@ -14,7 +14,7 @@ CLI runtimes are not `pioneer-provider` adapters. API providers expose `provider
 | `cli_runtime/list` | `CLIRuntimeListParams` | `CLIRuntimeListResponse` | List configured runtime instances for a workspace. |
 | `cli_runtime/get` | `CLIRuntimeGetParams` | `CLIRuntimeGetResponse` | Return one runtime summary. |
 | `cli_runtime/status` | `CLIRuntimeStatusParams` | `CLIRuntimeStatusResponse` | Return cached status for one runtime. |
-| `cli_runtime/refresh` | `CLIRuntimeRefreshParams` | `CLIRuntimeRefreshResponse` | Probe one or all runtimes and return live summaries. |
+| `cli_runtime/refresh` | `CLIRuntimeRefreshParams` | `CLIRuntimeRefreshResponse` | Read the gateway-owned readiness snapshot. The historical method name does not start a new probe. |
 | `cli_runtime/list_models` | `CLIRuntimeListModelsParams` | `CLIRuntimeListModelsResponse` | List models available through a runtime. |
 | `cli_runtime/thread_binding/get` | `CLIRuntimeThreadBindingGetParams` | `CLIRuntimeThreadBindingGetResponse` | Read the native CLI thread binding for a Pioneer thread. |
 | `cli_runtime/thread/fork` | `CLIRuntimeThreadForkParams` | `CLIRuntimeThreadForkResponse` | Fork a runtime-native thread into a new Pioneer thread. |
@@ -35,14 +35,17 @@ A `RuntimeSummary` includes:
 
 | Field | Meaning |
 | --- | --- |
-| `runtime_id` | Stable gateway runtime id, for example `codex`. |
-| `kind` | Runtime kind, currently `codex` in committed config. |
+| `runtime_id` | Stable gateway runtime id, for example `codex` or `claude`. |
+| `kind` | Runtime kind, currently `codex` or `claude`. |
 | `display_name` | Human-readable label for model selectors and settings UI. |
 | `enabled` | Whether the runtime instance is enabled. |
 | `status` | Tagged status such as `ready`, `needs_auth`, `missing_binary`, `degraded`, or `unsupported_version`. |
-| `capabilities` | Booleans for threads, resume, fork, steer, approvals, model list, review, compaction, auth management, and related features. |
+| `capabilities` | Booleans for skills, MCP tools, threads, resume, fork, steer, approvals, model list, review, compaction, auth management, and related features. |
 | `account` | Optional authenticated account snapshot. |
 | `version`, `binary_path`, `home_path`, `shadow_home_path` | Runtime installation and home details. |
+| `proxy_url` | Sanitized workspace/runtime proxy URL, when configured. Credentials are not returned. |
+| `debug_native_events_enabled` | Whether native event debugging is enabled for this runtime. |
+| `models_refreshed_at_unix_ms` | Time of the latest model catalog refresh, when known. |
 | `diagnostics`, `recent_stderr` | Sanitized diagnostic lines for UI/debug surfaces. |
 
 Diagnostics are sanitized before they cross the protocol boundary. Secret-like keys, bearer tokens, raw payloads, and long lines are redacted or truncated.
@@ -66,14 +69,17 @@ Response shape:
 
 ```json
 {
+  "revision": 1,
   "runtimes": [
     {
       "runtime_id": "codex",
       "kind": "codex",
-      "display_name": "Codex CLI",
+      "display_name": "Codex",
       "enabled": true,
       "status": { "state": "ready" },
       "capabilities": {
+        "supports_skills": true,
+        "supports_mcp_tools": true,
         "supports_threads": true,
         "supports_resume": true,
         "supports_fork": true,
@@ -92,19 +98,22 @@ Response shape:
         "supports_history_read": true,
         "supports_thread_archive": true,
         "supports_auth_management": true,
-        "supports_generated_schema_probe": true,
-        "supports_mcp_tools": true
+        "supports_generated_schema_probe": true
       }
     }
   ]
 }
 ```
 
-Clients should use the generated schema and treat unknown future capability flags conservatively.
+`cli_runtime/list` and `cli_runtime/refresh` also return a monotonic `revision` for the complete workspace snapshot. The gateway publishes later readiness changes through `cli_runtime/status_changed`. Clients should apply only newer revisions and reload the full snapshot when they detect a gap.
+
+`cli_runtime/refresh` is a legacy read alias. It accepts an optional `runtime_id` as a compatibility validation target, but the response still contains the complete authorized workspace snapshot. It does not start provider or runtime work.
+
+Clients should use the generated schema and treat unknown future capability flags conservatively. `supports_generated_schema_probe` is a capability reported by the runtime; it is not a separate notification method.
 
 ## Runtime proxy
 
-CLI runtime processes run on the gateway host. When a runtime needs a different egress route, configure its proxy with `cli_runtime/proxy/set`. The gateway validates and stores the URL for the selected workspace and runtime, passes it to runtime startup and account/MCP readiness probes, and exposes the configured value in sanitized runtime status.
+CLI runtime processes run on the gateway host. When a runtime needs a different egress route, configure its proxy with `cli_runtime/proxy/set`. The gateway validates and stores the URL for the selected workspace and runtime, passes it to runtime startup and account/MCP readiness probes, and exposes the configured value in sanitized runtime status. Codex and Claude use different native MCP injection and restart/resume paths, but both remain behind this gateway-owned contract.
 
 Use `cli_runtime/proxy/delete` to remove it. Proxy credentials belong in the gateway secret store; clients should never log or echo them.
 
@@ -240,11 +249,10 @@ CLI runtime notifications are:
 | `cli_runtime/request_opened` | `CLIRuntimeRequestOpenedNotification` | User action is required for a runtime request. |
 | `cli_runtime/request_resolved` | `CLIRuntimeRequestResolvedNotification` | A pending runtime request was resolved. |
 | `cli_runtime/apps_changed` | `CLIRuntimeAppsChangedNotification` | Runtime app catalog changed. |
-| `cli_runtime/generated_schema_probe` | Runtime schema probe result | The gateway completed a generated-schema capability probe; use it as diagnostics, not as a replacement for the typed capability flags. |
 
 ## Settings
 
-Configured CLI runtime instances are exposed through `settings/get` under `settings.cli_runtimes.instances`. Updating `settings.cli_runtimes` replaces the runtime instance list stored in `gateway-settings.toml`.
+Configured CLI runtime instances are exposed through `settings/get` under `settings.cli_runtimes.instances`. The default list contains enabled `codex` and `claude` instances. Updating `settings.cli_runtimes` replaces the runtime instance list stored in `gateway-settings.toml`.
 
 Operator defaults can also come from app config under `[gateway.cli_agent_runtime]` and `[gateway.cli_agent_runtimes.<id>]`. User-facing clients should prefer `settings/get` and `settings/update` for runtime changes.
 
@@ -253,18 +261,61 @@ Operator defaults can also come from app config under `[gateway.cli_agent_runtim
 Generated schemas include:
 
 - `/schemas/agent_execution_backend.json`
+- `/schemas/cli_agent_runtime_kind.json`
+- `/schemas/cli_agent_runtime_sandbox_policy.json`
 - `/schemas/turn_cli_runtime_options.json`
 - `/schemas/runtime_summary.json`
 - `/schemas/runtime_status.json`
 - `/schemas/runtime_capabilities.json`
 - `/schemas/runtime_model_info.json`
+- `/schemas/runtime_app_info.json`
+- `/schemas/runtime_account_snapshot.json`
+- `/schemas/runtime_diagnostic.json`
+- `/schemas/runtime_diagnostic_level.json`
+- `/schemas/cli_runtime_pending_request.json`
+- `/schemas/cli_runtime_request_kind.json`
+- `/schemas/cli_runtime_request_resolution.json`
 - `/schemas/cli_runtime_list_params.json`
 - `/schemas/cli_runtime_list_response.json`
+- `/schemas/cli_runtime_get_params.json`
+- `/schemas/cli_runtime_get_response.json`
+- `/schemas/cli_runtime_status_params.json`
+- `/schemas/cli_runtime_status_response.json`
+- `/schemas/cli_runtime_refresh_params.json`
+- `/schemas/cli_runtime_refresh_response.json`
 - `/schemas/cli_runtime_list_models_params.json`
 - `/schemas/cli_runtime_list_models_response.json`
+- `/schemas/cli_runtime_thread_binding_get_params.json`
+- `/schemas/cli_runtime_thread_binding_get_response.json`
 - `/schemas/cli_runtime_thread_binding.json`
+- `/schemas/cli_runtime_thread_binding_management.json`
+- `/schemas/cli_runtime_thread_fork_params.json`
+- `/schemas/cli_runtime_thread_fork_response.json`
+- `/schemas/cli_runtime_thread_compact_params.json`
+- `/schemas/cli_runtime_thread_compact_response.json`
 - `/schemas/cli_runtime_turn_steer_params.json`
+- `/schemas/cli_runtime_turn_steer_response.json`
+- `/schemas/cli_runtime_review_delivery.json`
+- `/schemas/cli_runtime_review_target.json`
+- `/schemas/cli_runtime_review_start_params.json`
+- `/schemas/cli_runtime_review_start_response.json`
+- `/schemas/cli_runtime_login_start_type.json`
+- `/schemas/cli_runtime_login_start_params.json`
+- `/schemas/cli_runtime_login_start_response.json`
+- `/schemas/cli_runtime_login_cancel_params.json`
+- `/schemas/cli_runtime_login_cancel_response.json`
+- `/schemas/cli_runtime_proxy_set_params.json`
+- `/schemas/cli_runtime_proxy_set_response.json`
+- `/schemas/cli_runtime_proxy_delete_params.json`
+- `/schemas/cli_runtime_proxy_delete_response.json`
 - `/schemas/cli_runtime_request_respond_params.json`
+- `/schemas/cli_runtime_request_respond_response.json`
+- `/schemas/cli_runtime_pending_request_status.json`
+- `/schemas/cli_runtime_status_changed_notification.json`
+- `/schemas/cli_runtime_account_updated_notification.json`
+- `/schemas/cli_runtime_request_opened_notification.json`
+- `/schemas/cli_runtime_request_resolved_notification.json`
+- `/schemas/cli_runtime_apps_changed_notification.json`
 
 ## Related pages
 

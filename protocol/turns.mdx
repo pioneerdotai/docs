@@ -3,17 +3,20 @@ title: "Turns API"
 description: "Submitting turns, cancelling turns, reading turn items, composing timelines, and handling streaming turn notifications."
 ---
 
-A turn is one unit of assistant execution inside a thread. The client creates it with `turn/start` and observes progress through notifications. In `Chat` mode it is usually a provider call. In `Agent` mode it can include prompt compilation, tool calls, MCP calls, skills, task tools, subagents, retries, recovery, or a CLI-backed agent runtime.
+A turn is one unit of assistant execution inside a thread. The client creates it with `turn/start` and observes progress through notifications. In `Message` mode it is usually a provider call without skill or MCP controls. In `Agent` mode it can include prompt compilation, tool calls, MCP calls, skills, task tools, subagents, retries, recovery, or a CLI-backed agent runtime. `Chat` remains a compatibility mode for older threads.
 
 ## Methods
 
 | Method | Params | Result | Purpose |
 |---|---|---|---|
 | `turn/start` | `TurnStartParams` | `TurnStartResponse` | Start a new turn in a thread. |
+| `turn/message/edit` | `TurnMessageEditParams` | `TurnMessageEditResponse` | Replace the content of an editable user message with an expected revision. |
+| `turn/message/delete` | `TurnMessageDeleteParams` | `TurnMessageDeleteResponse` | Delete an editable user message with an expected revision. |
+| `turn/message/revisions/page` | `TurnMessageRevisionsPageParams` | `TurnMessageRevisionsPageResponse` | Read message edit and delete history. |
 | `turn/cancel` | `TurnCancelParams` | `TurnCancelResponse` | Cancel or interrupt an in-progress turn. |
 | `turn/resume` | `TurnResumeParams` | `TurnResumeResponse` | Resume a blocked turn through a recovery job. |
 | `turn/get` | `TurnGetParams` | `TurnGetResponse` | Load one turn model. |
-| `turn/items` | `TurnItemsParams` | `TurnItemsResponse` | Load persisted item events for one turn. |
+| `turn/items/page` | `TurnItemsParams` | `TurnItemsResponse` | Load a page of persisted item events for one turn. |
 | `turn/work/page` | `TurnWorkPageParams` | `TurnWorkPageResponse` | Load paginated work items inside one semantic turn work block. |
 | `turn/work/items/get` | `TurnWorkItemsGetParams` | `TurnWorkItemsGetResponse` | Fetch changed or removed work items by id without reloading the whole page. |
 | `turn/permission/request/respond` | `TurnPermissionRequestRespondParams` | `TurnPermissionRequestRespondResponse` | Resolve an open native tool permission request. |
@@ -80,7 +83,7 @@ Important fields:
 | `cli_runtime_options` | Optional runtime-specific options for CLI runtime turns, such as sandbox policy, effort, personality, summary, or whether to steer an active turn. |
 | `permission_profile` | Optional Pioneer turn permission profile. Current modes are `full_access`, `auto_accept_edits`, and `supervised`. If omitted, the gateway defaults to `full_access`. |
 | `sandbox_policy` | Legacy optional thread-era sandbox policy object. Current public shape is `{ "mode": "FullAccess" }`; use `permission_profile` for current turn permission and sandbox/resource behavior. |
-| `mode` | Optional per-turn thread mode override, `Chat` or `Agent`. |
+| `mode` | Optional per-turn thread mode override, `Message` or `Agent`. `Chat` remains a compatibility value. |
 
 Response:
 
@@ -111,6 +114,60 @@ Response:
 ```
 
 The response confirms that the gateway accepted the turn. Render progress from notifications.
+
+## Editing and deleting user messages
+
+`turn/message/edit` and `turn/message/delete` change an editable user-message turn in place. Both methods require `expected_revision`. The gateway rejects the operation when another client has already changed the message, so a client should reload the turn and its revision history before retrying.
+
+An edit accepts text and artifact references as `input`, plus optional `mentioned_principal_ids`. A delete keeps the turn identity and records the deletion. These operations do not make an assistant turn editable, and they do not silently rewrite a message that has already become immutable.
+
+```json
+{
+  "method": "turn/message/edit",
+  "params": {
+    "thread_id": "thr_000000000000000001",
+    "turn_id": "trn_000000000000000001",
+    "expected_revision": 2,
+    "input": [
+      {
+        "type": "text",
+        "text": "Use the production configuration reference.",
+        "textElements": []
+      }
+    ],
+    "mentioned_principal_ids": []
+  }
+}
+```
+
+To delete the same message, send its current revision:
+
+```json
+{
+  "method": "turn/message/delete",
+  "params": {
+    "thread_id": "thr_000000000000000001",
+    "turn_id": "trn_000000000000000001",
+    "expected_revision": 3
+  }
+}
+```
+
+Use `turn/message/revisions/page` to load the audit history. Each `TurnMessageRevision` contains the revision number, `edit` or `delete` change kind, the actor, creation time, and optional retained input. A `null` input means the historical content was intentionally redacted. The gateway records successful changes as durable `turn/message/edited` and `turn/message/deleted` events with the changed turn and actor information. These are canonical turn events, not live `GatewayNotification` variants.
+
+Generated message-mutation schemas:
+
+- `/schemas/turn_message_edit_params.json`
+- `/schemas/turn_message_edit_response.json`
+- `/schemas/turn_message_delete_params.json`
+- `/schemas/turn_message_delete_response.json`
+- `/schemas/turn_message_error_reason.json`
+- `/schemas/turn_message_revision.json`
+- `/schemas/turn_message_revision_change_kind.json`
+- `/schemas/turn_message_revisions_page_params.json`
+- `/schemas/turn_message_revisions_page_response.json`
+- `/schemas/turn_message_edited_event.json`
+- `/schemas/turn_message_deleted_event.json`
 
 ## Execution backends
 
@@ -363,11 +420,11 @@ Clients should expect a blocked turn to publish `turn/blocked` before user-visib
 
 ## Reading items
 
-`turn/items` returns persisted `TurnItemEvent` rows for one turn.
+`turn/items/page` returns a page of persisted `TurnItemEvent` rows for one turn. Use `after_sequence` and `limit` for incremental replay.
 
 ```json
 {
-  "method": "turn/items",
+  "method": "turn/items/page",
   "params": {
     "thread_id": "thr_000000000000000001",
     "turn_id": "trn_000000000000000001"
@@ -396,7 +453,7 @@ The current semantic timeline API is split by level:
 | `thread/timeline/page` | Top-level paginated conversation blocks for a thread. |
 | `turn/work/page` | Paginated work items inside one `turn_work` block. |
 | `turn/work/items/get` | Targeted refresh for changed work item ids after a live notification or reconnect. |
-| `turn/items` | Raw persisted event replay for one turn. |
+| `turn/items/page` | Raw persisted event replay for one turn. |
 
 Use [Threads API](/protocol/threads) `thread/timeline/page` when rendering a scrollable conversation. Use `turn/work/page` when the user expands or paginates the detailed work for a single turn.
 
@@ -443,7 +500,7 @@ The response includes `workspaceId`, `threadId`, `turnId`, `projectionVersion`, 
 
 The response returns the current items plus `removedWorkItemIds`, along with the projection freshness fields. A client can merge this response into the existing timeline without discarding unrelated loaded pages.
 
-Use `turn/work/page` when expanding or paginating the work under a turn. Use `turn/items` for raw persisted event replay.
+Use `turn/work/page` when expanding or paginating the work under a turn. Use `turn/items/page` for raw persisted event replay.
 
 Generated turn-work schemas:
 
@@ -497,6 +554,17 @@ Turn execution is observed through notifications:
 | `turn/permission/request/opened` | `TurnPermissionRequestOpenedNotification` | A native tool action needs approval before it can run. |
 | `turn/permission/request/resolved` | `TurnPermissionRequestResolvedNotification` | A native tool permission request was resolved. |
 | `turn/permission/audit` | `TurnPermissionAuditEvent` | Permission profile, decision, request, or resolution audit event. |
+
+## Durable message events
+
+Message edits and deletions are recorded in the canonical turn event stream. They are durable events, not live `GatewayNotification` variants. Clients that replay turn events or load message revision history can use them to rebuild the audit trail.
+
+| Event | Payload | Meaning |
+|---|---|---|
+| `turn/message/edited` | `TurnMessageEditedEvent` | An editable user message was replaced. |
+| `turn/message/deleted` | `TurnMessageDeletedEvent` | An editable user message was deleted. |
+
+The gateway also persists `NativeTerminalEffectsPrepared` in the agent durable-event stream when a turn schedules post-turn hook work or attached-task cleanup. This is an internal durable event rather than a live JSON-RPC notification. Its payload carries the immutable effect batch, gate, runtime generation, and effect identity; the terminal projection later makes eligible rows runnable. The generated `/schemas/agent_durable_event.json` schema contains this variant together with the other durable agent events.
 
 Delta notifications include `stream`: `agent_message`, `stdout`, `stderr`, `tool_progress`, `file_change`, or `generic`.
 

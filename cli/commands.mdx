@@ -7,7 +7,7 @@ icon: "code"
 This reference covers direct gateway management. If you normally use the desktop app, start with [CLI Overview](/cli/overview) and use this page when you need a command or flag.
 
 <Note>
-  Commands that print tokens or manage secrets can affect gateway access. Read the warning near the command before running it.
+  Commands that print an activation code or manage secrets can affect gateway access. Read the details near the command before running it.
 </Note>
 
 ## `pioneer install`
@@ -85,19 +85,18 @@ Human output includes:
 - runtime home
 - install state if present
 
-## `pioneer issue-superuser-token`
+## `pioneer device create`
 
-Generate and print a JWT for privileged clients.
+Create a pending client device and print a one-time activation code.
 
 ```bash
-pioneer issue-superuser-token
+pioneer device create
+pioneer device create --json
 ```
 
-Use this when adding a gateway connection from a custom client or remote desktop app. The token is signed with the current singleton superuser JWT material stored in the gateway keystore.
+Run this on the gateway host when adding a desktop or mobile client. Enter the displayed code in the client's gateway activation flow. The code is short-lived and creates a session for that client; it is not a reusable bearer token.
 
-<Warning>
-  Treat this token like a password. It grants privileged access to the gateway.
-</Warning>
+The JSON form includes the device id, session id, gateway id, expiry, and activation code. Protect the output until it has been used. The gateway limits failed activation attempts.
 
 ## `pioneer secrets status`
 
@@ -130,17 +129,6 @@ pioneer secrets garbage-collection --json
 ```
 
 The command compares stored MCP secret refs with active MCP installation refs in `gateway.db`. It only deletes MCP secret values, and it refuses to run when `gateway.db` is missing. Use `--dry-run` to inspect counts without deleting anything.
-
-## `pioneer secrets rotate-jwt-token superuser`
-
-Rotate the singleton superuser JWT signing material.
-
-```bash
-pioneer secrets rotate-jwt-token superuser
-pioneer secrets rotate-jwt-token superuser --json
-```
-
-Rotation does not print signing material or bearer tokens. If material already existed, existing superuser bearer tokens become invalid. Run `pioneer issue-superuser-token` afterwards to issue a fresh token.
 
 ## `pioneer stop`
 
@@ -220,5 +208,6 @@ When `--json` is used, install/start output can include `warnings`. Treat these 
 ## Further reading
 
 - [Gateway Architecture](/architecture/gateway) explains what the service does after `pioneer start`.
-- [Secret Storage](/architecture/secrets) explains `pioneer secrets` and `issue-superuser-token`.
+- [Identity and authentication](/architecture/identity-and-authorization) explains device activation, sessions, invitations, and capability checks.
+- [Secret Storage](/architecture/secrets) explains `pioneer secrets` and credential storage.
 - [Persistence](/architecture/persistence) explains the SQLite state inspected by `pioneer task-invariants`.

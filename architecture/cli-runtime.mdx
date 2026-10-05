@@ -1,9 +1,9 @@
 ---
 title: "CLI Runtime Architecture"
-description: "How Pioneer drives Codex-style CLI agent runtimes without treating them as provider adapters."
+description: "How Pioneer drives Codex and Claude CLI agent runtimes without treating them as provider adapters."
 ---
 
-CLI-backed agent runtimes let Pioneer delegate a turn to a local CLI application that has its own native thread, model selection, approval flow, and event stream. The committed runtime path is Codex CLI through `crates/cli-agent-runtime` and `crates/gateway/src/cli_runtime/*`.
+CLI-backed agent runtimes let Pioneer delegate a turn to a local CLI application that has its own native thread, model selection, approval flow, and event stream. The committed adapters cover Codex CLI and Claude Code through `crates/cli-agent-runtime` and `crates/gateway/src/cli_runtime/*`.
 
 This layer is intentionally separate from `crates/provider`. A provider adapter turns a normalized `ChatRequest` into a remote model API call. A CLI runtime is a process/session integration: Pioneer starts or resumes a native runtime thread, maps runtime events into Pioneer timeline items, handles approval and input requests, and persists enough binding state to recover after gateway restart.
 
@@ -12,7 +12,7 @@ This layer is intentionally separate from `crates/provider`. A provider adapter 
 | Layer | Code | Responsibility |
 | --- | --- | --- |
 | Protocol contract | `crates/protocol/src/cli_runtime.rs` | Runtime summaries, status, model listing, login, pending requests, thread binding, compact/fork/steer/review payloads, and notifications. |
-| Runtime adapter | `crates/cli-agent-runtime` | Codex app-server JSONL/RPC client, process spawn/probe/login helpers, event decoding, request/response mapping, and runtime-specific DTOs. |
+| Runtime adapter | `crates/cli-agent-runtime` | Codex and Claude process/session clients, process spawn and probe helpers, login flows, event decoding, request/response mapping, and runtime-specific DTOs. |
 | Gateway orchestration | `crates/gateway/src/cli_runtime/*` | Session cache, thread binding, turn binding, recovery classification, event projection, settings integration, and method handlers. |
 | Shared client core | `crates/client/src/cli_runtime`, `crates/client/src/providers` | Runtime listing, model selector integration, approval presentation, provider-like display helpers, and CLI-backed turn steering helpers. |
 | Shells | `crates/desktop`, `pioneer-app` | UI for configuring runtime providers, selecting models, showing pending requests, and steering active turns. |
@@ -37,35 +37,34 @@ Putting that into `pioneer-provider` would leak process lifecycle and native-thr
 | Part | Meaning |
 | --- | --- |
 | `workspace_id` | Runtime configuration and secrets are workspace/gateway scoped. |
-| `runtime_id` | The configured runtime instance, such as `codex`. |
+| `runtime_id` | The configured runtime instance, such as `codex` or `claude`. |
 | `thread_id` | Pioneer thread that owns the runtime session. |
 
 `CLIAgentRuntimeManager` owns session reuse. `get_or_start_with_options` first tries an existing session with the same key and start options. If options differ, the stale session is closed and a new one is started. Per-key start locks prevent concurrent starts from spawning duplicate app-server processes for the same thread.
 
-Idle sessions are closed by TTL. `close_session` and `close_all` support forced cleanup during turn shutdown or gateway shutdown. The manager does not understand Codex semantics directly; it works through the `CLIAgentRuntimeSession` trait.
+Idle sessions are closed by TTL. `close_session` and `close_all` support forced cleanup during turn shutdown or gateway shutdown. The manager owns session generations, launch-contract comparison, replacement barriers, and cache publication. Provider-specific behavior stays behind the `CLIAgentRuntimeSession` trait and the Codex or Claude session adapter.
 
 ## Session trait
 
-`CLIAgentRuntimeSession` is the runtime abstraction the gateway uses after a process is started. Optional methods include:
+`CLIAgentRuntimeSession` is the runtime abstraction the gateway uses after a process is started. The contract is provider-neutral where the operation exists for more than one runtime:
 
-- `take_codex_event_receivers`
-- `start_codex_thread`
-- `resume_codex_thread`
-- `start_codex_turn`
-- `respond_to_request`
-- `interrupt_turn`
-- `thread_compact`
-- `set_thread_name`
-- `fork_thread`
-- `steer_turn`
+- `take_event_receivers` returns the shared runtime event channel;
+- `take_codex_event_receivers` remains as a Codex-specific compatibility channel;
+- `start_thread`, `resume_thread`, and `start_turn` open and run a native thread or turn;
+- `prepare_mcp_turn`, `activate_mcp_turn`, `retarget_mcp_turn`, and `terminal_mcp_turn` bind the selected MCP projection to a turn;
+- `respond_to_request` and `fail_request` resolve native server requests;
+- `interrupt_turn`, `probe_turn_liveness`, and `load_turn_snapshot` support control and recovery;
+- `thread_compact`, `set_thread_name`, `fork_thread`, and `steer_turn` expose optional native operations.
 
-The default implementation returns "not supported" for runtime-specific features. This is important for future runtimes: adding a new runtime kind should not make every runtime claim Codex capabilities.
+The default implementation returns "not supported" for operations a runtime does not implement. Capability reporting must match those implementations. Adding a new runtime kind must not make it claim Codex-only operations or native features it cannot execute.
 
 ## Thread binding
 
-A Pioneer thread can be bound to one native runtime thread. `open_codex_thread_binding` is the central path.
+A Pioneer thread can be bound to one native runtime thread or provider continuation. `open_cli_runtime_thread_binding` is the generic gateway path.
 
-If no binding exists, the gateway calls Codex `thread/start`, records the returned native thread id, cwd, model, and resume cursor, and stores a `cli_runtime_thread_binding` row. If a binding already exists, the gateway validates workspace/runtime identity and calls Codex `thread/resume` with the stored native thread id.
+For a runtime that exposes native thread operations, a new binding calls `start_thread`, records the returned native thread id, cwd, model, and resume cursor, and stores a `cli_runtime_thread_binding` row. A resumable binding validates workspace and runtime identity before calling `resume_thread` with the stored native thread id. Codex maps these operations to its app-server `thread/start` and `thread/resume` methods. Claude uses a durable provider session UUID and starts or resumes its CLI process from that identity.
+
+Claude's provider session identity is prepared and persisted before process allocation. A reload reuses the stored UUID instead of minting a new conversation. For Codex, the native thread id is a continuation detail consumed when a process is started or resumed; changing that id alone does not require a new process generation.
 
 The invariant is strict: a Pioneer thread cannot silently move between runtime instances or workspace ids. If an existing binding says the thread belongs to runtime `A`, a request for runtime `B` fails instead of rewriting lineage.
 
@@ -106,7 +105,7 @@ This mapping lives in `crates/gateway/src/cli_runtime/permissions.rs`. Runtime-s
 
 ## Event projection
 
-Codex app-server notifications are decoded in `crates/cli-agent-runtime` and projected by the gateway. Projection turns runtime-native events into Pioneer-visible timeline rows, system events, pending request snapshots, approval rows, and terminal turn state.
+Codex app-server notifications and Claude CLI events are decoded in `crates/cli-agent-runtime` and projected by the gateway. Projection turns runtime-native events into Pioneer-visible timeline rows, system events, pending request snapshots, approval rows, and terminal turn state. The event receiver used depends on the runtime adapter: Codex retains its typed native channel, while the shared channel carries provider-neutral events.
 
 Clients consume Pioneer projections, not Codex JSON. Runtime-specific raw payloads may be preserved for diagnostics, but UI state should use protocol DTOs. Desktop, mobile, and custom clients then share one surface even if the native runtime changes its event format.
 
@@ -130,9 +129,11 @@ Recovery outcomes are:
 
 Blocked recovery includes `TurnBlockedResumeMetadata` with a reason class, human message, requirements, and a `turn.resume:<turn_id>` resume command. This is how a restarted gateway can present an actionable recovery state instead of failing a turn silently.
 
+Codex recovery can receive a JSONL-RPC response or notification larger than the normal in-memory frame budget. The runtime first admits the frame to a bounded disk spool, then decodes only the fields needed for recovery and omits unbounded payloads from the projected event. Recovery frames can also request `exclude_turns` so a history snapshot does not replay turns that Pioneer already owns. The spool and decoder remain bounded by the runtime's native event budget; an invalid or exhausted budget fails closed instead of handing an unbounded frame to the gateway.
+
 ## Settings and model selection
 
-Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, and optional shadow home path. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed.
+Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, and optional shadow home path. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed, then supports Codex and Claude instances through the same settings contract.
 
 Runtime network routing is also gateway-owned. A workspace can assign a validated HTTP or SOCKS proxy to a runtime. The gateway uses it when starting the native process and when probing runtime account or MCP readiness, while keeping proxy credentials out of client payloads and diagnostics.
 

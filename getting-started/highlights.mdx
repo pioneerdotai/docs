@@ -28,7 +28,7 @@ Create, switch, and rename workspaces inside a gateway. Each workspace keeps its
 
 ### Thread modes
 
-Use **Chat** mode for direct conversations and **Agent** mode when the thread should plan, use tools, and work through multi-step tasks.
+Use **Message** mode for direct conversations and **Agent** mode when the thread should plan, use tools, and work through multi-step tasks.
 
 ### Async work by default
 
@@ -46,11 +46,11 @@ Tasks can split work into subagents. The parent agent receives each result and c
 
 In agent mode, Pioneer can recall durable facts, preferences, project decisions, and recurring instructions across turns when memory is enabled.
 
-Pioneer also has a separate thread-context layer for searchable conversation history. Durable memory remembers long-lived facts; thread context helps recover useful old discussion snippets without sending the full transcript every time.
+Pioneer also has a separate thread-context layer for searchable conversation history. Durable memory remembers long-lived facts; thread context helps recover useful old discussion snippets without sending the full transcript every time. Both layers run under workspace policy and have bounded recall and indexing work.
 
 ### Bring your own model or runtime
 
-Pioneer supports API providers such as OpenAI, Anthropic, OpenRouter, Gemini, Azure OpenAI, Bedrock, Ollama, Copilot, GLM, Telnyx, and OpenAI-compatible endpoints. CLI-backed runtimes such as Codex CLI have a separate configuration because they manage their own execution.
+Pioneer supports API providers such as OpenAI, Anthropic, OpenRouter, Gemini, Azure OpenAI, Bedrock, Ollama, Copilot, GLM, Telnyx, and OpenAI-compatible endpoints. CLI-backed runtimes such as Codex CLI and Claude Code have separate configuration because they manage their own process and execution state.
 
 ### Keystore-backed secrets
 
@@ -58,7 +58,7 @@ Provider keys, MCP secrets, remote-access keys, and gateway access tokens are tr
 
 ### Real tools
 
-Agents can use shell sessions, file reads and edits, patch application, grep, web search and fetch, URL downloads, computer use, MCP tool proxying, and dynamic skill tools.
+Agents can use shell sessions, file reads, native patch application, grep, web search and fetch, URL downloads, computer use, MCP tool proxying, and dynamic skill tools. File changes are admitted through the turn permission and filesystem policy, and the gateway records patch history when it can verify the change.
 
 ### Permissions and sandboxing
 
@@ -88,7 +88,9 @@ Pioneer has a documented protocol for clients and integrations. Most users do no
 
 ### CLI agent runtime
 
-The gateway can drive CLI-backed agent runtimes when they are installed and authenticated on the gateway host. This is useful for tools such as Codex CLI that have their own execution model.
+The gateway can drive CLI-backed agent runtimes when they are installed and authenticated on the gateway host. Codex CLI and Claude Code have their own process, session, model, approval, and recovery behavior, so Pioneer exposes them as a separate runtime surface.
+
+Accounts and collaboration are gateway features as well. Clients use device activation and renewable sessions, can invite members to workspaces, and can manage thread participants and message revisions when their capabilities allow it.
 
 ### Explicit artifacts
 

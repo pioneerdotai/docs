@@ -48,7 +48,7 @@ This separation lets one desktop app control several Pioneer environments withou
 
 Gateway-owned settings, such as memory and thread-context switches, are read from the connected gateway. If you switch to another gateway, the settings screen should reload that gateway's values. If you switch back, it should show the previous gateway's values again.
 
-Gateway bearer tokens saved by the desktop app are stored in the desktop keystore instead of being shown back as ordinary settings.
+Device-session credentials saved by the desktop app are stored in the desktop keystore instead of being shown back as ordinary settings. Use the account screen to inspect active sessions, sign out, or revoke another device.
 
 Remote access is also gateway-owned. The desktop settings screen can enable the gateway's remote-access tunnel, save its relay key, and show live tunnel status. See [Remote Access](/desktop/remote-access).
 
@@ -69,6 +69,12 @@ The desktop UI includes English, German, Spanish, French, Hindi, Japanese, Russi
   <Card title="Mobile App" icon="mobile-screen-button" href="/mobile/overview">
     Connect iOS and Android clients to remote gateways.
   </Card>
+  <Card title="Account and collaboration" icon="users" href="/desktop/account-and-collaboration">
+    Activate devices, manage members, and work with shared threads.
+  </Card>
+  <Card title="File viewer" icon="file-code" href="/desktop/file-viewer">
+    Open workspace files from message links and inspect their history.
+  </Card>
 </Columns>
 
 ## Further reading
@@ -76,4 +82,6 @@ The desktop UI includes English, German, Spanish, French, Hindi, Japanese, Russi
 - [Client Architecture](/architecture/clients) explains how desktop, mobile, and shared client code fit together.
 - [Gateway Architecture](/architecture/gateway) explains what the desktop app controls through the connected gateway.
 - [Permission Modes](/getting-started/permissions) explains the user-facing permission choices in the composer.
+- [Account and collaboration](/desktop/account-and-collaboration) explains device sessions, invitations, members, replies, mentions, and message history.
+- [File viewer](/desktop/file-viewer) explains workspace file links and thread-scoped view grants.
 - [Protocol Layer](/architecture/protocol) explains the client/gateway contract used by desktop and other clients.

@@ -1,11 +1,11 @@
 ---
 title: "Settings API"
-description: "Gateway-scoped settings read and update methods for general, memory, thread context, CLI runtime, and remote access behavior."
+description: "Read and update gateway runtime settings and workspace-scoped self-improvement settings over JSON-RPC."
 ---
 
-Settings methods expose the gateway-owned runtime settings that clients can read and update over JSON-RPC. These settings are gateway-scoped, not workspace-scoped. Provider API keys, MCP secrets, skills, tasks, artifacts, and workspace state remain separate workspace-owned surfaces.
+Settings methods expose gateway-owned runtime settings and the workspace-scoped self-improvement settings associated with the RPC connection. Clients can read and update them over JSON-RPC. Provider API keys, MCP secrets, skills, tasks, artifacts, and other workspace state remain separate surfaces.
 
-The gateway loads settings from app config defaults and its runtime settings file, then returns the effective snapshot. Updates are persisted to the same gateway settings file. Runtime systems that depend on these settings, such as memory hooks, thread episodic context, CLI runtime instances, keep-awake, and remote access, are refreshed through the gateway instead of requiring clients to edit files directly.
+The gateway loads runtime settings from app config defaults and its runtime settings file, then returns the effective snapshot. Updates are persisted to the same gateway settings file. Self-improvement settings are resolved for the workspace bound to the RPC connection. Runtime systems that depend on these settings, such as memory hooks, thread episodic context, CLI runtime instances, keep-awake, voice input, and remote access, are refreshed through the gateway instead of requiring clients to edit files directly.
 
 This matters for remote gateways. A desktop or mobile client should call `settings/get` and `settings/update`; it should not write `gateway-settings.toml` on disk.
 
@@ -18,15 +18,17 @@ This matters for remote gateways. A desktop or mobile client should call `settin
 
 ## Snapshot shape
 
-The response contains a `settings` object with `general`, `memory`, `thread_episodic`, `cli_runtimes`, and `remote_access` sections.
+The response contains a `settings` object with `general`, `memory`, `self_improvement`, `thread_episodic`, `cli_runtimes`, `remote_access`, and `voice_input` sections.
 
 | Section | Fields |
 |---|---|
-| `general` | `keepawake`, `preflight_model` |
+| `general` | `keepawake`, `telemetry_enabled`, `preflight_model` |
 | `memory` | `enabled`, `deterministic_recall_enabled`, `active_recall_enabled`, `tools_enabled`, `proactive_writes_enabled`, `background_extraction_enabled`, `proactive_writes_model`, `debug_trace_enabled`, `strict_diagnostics_enabled` |
-| `thread_episodic` | `enabled`, `indexing_enabled`, `recall_enabled`, prompt budgets, chunking limits, recall thresholds, index job retry settings, and capacity warning thresholds. |
-| `cli_runtimes` | Complete list of configured CLI runtime instances: `id`, `kind`, `display_name`, `enabled`, `binary_path`, `home_path`, and optional `shadow_home_path`. |
+| `self_improvement` | `enabled`, plus optional `default_model` and `reviewer_model` selections for the workspace. |
+| `thread_episodic` | `enabled`, `indexing_enabled`, `recall_enabled`, prompt budgets, recall thresholds, index job retry settings, capacity warning threshold, and nested `vector_search` settings. |
+| `cli_runtimes` | Complete list of configured CLI runtime instances: `id`, `kind`, `display_name`, `nickname`, `enabled`, `binary_path`, `home_path`, and optional `shadow_home_path`. |
 | `remote_access` | Remote-access enablement, relay server display value, service name, transport, key presence, and live status snapshot. |
+| `voice_input` | Voice-input enablement, local provider/model selection, and model installation/runtime state. |
 
 Model selection objects use:
 
@@ -35,6 +37,12 @@ Model selection objects use:
 | `source` | `thread` to inherit the thread model, or `custom` to use an explicit provider and model. |
 | `model_provider` | Required for effective custom model overrides. |
 | `model` | Required for effective custom model overrides. |
+
+Self-improvement model selections use a separate object with `provider` and `model`. They are workspace settings, and they must name native API providers. CLI runtime ids and local providers are not valid self-improvement model selections.
+
+Vector search reports both configuration and readiness. `provider_key` tells the client whether the selected remote provider needs a key and whether one is present. `refill_status` reports index work, while `local_model_status` reports local model installation. Refill status values are `disabled`, `unknown`, `required`, `running`, `complete`, and `failed`. Local model status values are `not_selected`, `unknown`, `missing`, `downloading`, `installed`, and `failed`.
+
+Voice runtime phases are `disabled`, `model_not_selected`, `missing`, `downloading`, `installing`, `loading`, `ready`, and `failed`. `effective_enabled` reports whether the gateway can accept voice input after applying configuration and runtime readiness.
 
 ## Reading settings
 
@@ -56,6 +64,7 @@ Response:
   "settings": {
     "general": {
       "keepawake": false,
+      "telemetry_enabled": true,
       "preflight_model": {
         "source": "thread"
       }
@@ -73,6 +82,9 @@ Response:
       "debug_trace_enabled": false,
       "strict_diagnostics_enabled": false
     },
+    "self_improvement": {
+      "enabled": false
+    },
     "thread_episodic": {
       "enabled": true,
       "indexing_enabled": true,
@@ -86,25 +98,42 @@ Response:
       "min_relevancy": 0.25,
       "min_results": 1,
       "snippet_chars": 360,
-      "chunk_target_min_chars": 700,
-      "chunk_target_max_chars": 1200,
-      "chunk_max_chars": 1600,
-      "max_chunks_per_item": 64,
       "index_batch_limit": 16,
       "retry_base_delay_secs": 30,
       "retry_max_delay_secs": 900,
       "max_attempts": 5,
-      "near_capacity_percent": 90.0
+      "near_capacity_percent": 85.0,
+      "vector_search": {
+        "enabled": false,
+        "embedding_normalized": true,
+        "use_search_instructions": false,
+        "provider_key": {
+          "required": false,
+          "present": false
+        },
+        "refill_status": "disabled",
+        "local_model_status": "not_selected"
+      }
     },
     "cli_runtimes": {
       "instances": [
         {
           "id": "codex",
           "kind": "codex",
-          "display_name": "Codex CLI",
+          "display_name": "Codex",
+          "nickname": "codex",
           "enabled": true,
           "binary_path": "codex",
           "home_path": "~/.codex"
+        },
+        {
+          "id": "claude",
+          "kind": "claude",
+          "display_name": "Claude",
+          "nickname": "claude",
+          "enabled": true,
+          "binary_path": "claude",
+          "home_path": "~/.claude"
         }
       ]
     },
@@ -117,6 +146,13 @@ Response:
       "status": {
         "state": "disabled"
       }
+    },
+    "voice_input": {
+      "enabled": false,
+      "runtime": {
+        "phase": "disabled",
+        "effective_enabled": false
+      }
     }
   }
 }
@@ -124,7 +160,7 @@ Response:
 
 ## Updating settings
 
-`settings/update` takes an `update` object. `general` is a patch: omitted fields keep their current effective value. `thread_episodic` is also a patch. `memory` is a complete memory settings object when present, so clients should send the full memory section they want to keep. `cli_runtimes` is a complete runtime instance list when present. `remote_access` is a patch for user-facing remote-access controls.
+`settings/update` takes an `update` object. `general` is a patch: omitted fields keep their current effective value. `thread_episodic` and its nested `vector_search` object are patches. `memory` is a complete memory settings object when present, so clients should send the full memory section they want to keep. `self_improvement` is a complete workspace settings object when present. `cli_runtimes` is a complete runtime instance list when present. `remote_access` and `voice_input` are patches for their user-facing controls.
 
 ```json
 {
@@ -194,6 +230,54 @@ To update one thread-context setting, send only that field under `thread_episodi
 
 Disabling `thread_episodic.enabled` turns off the thread context layer as a whole. Disabling only `indexing_enabled` stops new indexing work while leaving existing state in place. Disabling only `recall_enabled` keeps indexing available but prevents recalled thread snippets from entering future prompts.
 
+To update vector search, send only the fields that should change inside `thread_episodic.vector_search`:
+
+```json
+{
+  "method": "settings/update",
+  "params": {
+    "update": {
+      "thread_episodic": {
+        "vector_search": {
+          "enabled": true,
+          "provider": "openrouter",
+          "model": "openai/text-embedding-3-small",
+          "embedding_normalized": true,
+          "use_search_instructions": true
+        }
+      }
+    }
+  }
+}
+```
+
+Set `provider`, `model`, or `local_model` to `null` to clear a selection. The gateway reports `embedding_dimension` and readiness fields; clients cannot set those fields.
+
+To enable workspace self-improvement, send the complete section with native API provider and model selections:
+
+```json
+{
+  "method": "settings/update",
+  "params": {
+    "update": {
+      "self_improvement": {
+        "enabled": true,
+        "default_model": {
+          "provider": "openai",
+          "model": "gpt-5.4"
+        },
+        "reviewer_model": {
+          "provider": "openai",
+          "model": "gpt-5.4"
+        }
+      }
+    }
+  }
+}
+```
+
+The gateway enables the learner only when the selected model is eligible and available. Learned skills stay workspace-scoped and pass the same policy, visibility, and prompt-capacity checks as installed skills.
+
 To update CLI runtime instances, send the full `cli_runtimes.instances` list you want the gateway to keep:
 
 ```json
@@ -208,20 +292,22 @@ To update CLI runtime instances, send the full `cli_runtimes.instances` list you
           {
             "id": "codex",
             "kind": "codex",
-            "display_name": "Codex CLI",
+            "display_name": "Codex",
+            "nickname": "codex",
             "enabled": true,
             "binary_path": "codex",
             "home_path": "~/.codex",
             "shadow_home_path": null
           },
           {
-            "id": "codex_work",
-            "kind": "codex",
-            "display_name": "Codex Work",
-            "enabled": false,
-            "binary_path": "/opt/homebrew/bin/codex",
-            "home_path": "~/.codex-work",
-            "shadow_home_path": "~/.pioneer/codex/work"
+            "id": "claude",
+            "kind": "claude",
+            "display_name": "Claude",
+            "nickname": "claude",
+            "enabled": true,
+            "binary_path": "claude",
+            "home_path": "~/.claude",
+            "shadow_home_path": null
           }
         ]
       }
@@ -231,6 +317,24 @@ To update CLI runtime instances, send the full `cli_runtimes.instances` list you
 ```
 
 Runtime ids and display names must be unique after normalization. `binary_path`, `home_path`, and `shadow_home_path` are validated before the settings file is saved.
+
+To update voice input, send a patch. `provider` and `model` accept `null` when the current selection should be cleared. Set `retry_install` to `true` to retry a failed local model installation.
+
+```json
+{
+  "method": "settings/update",
+  "params": {
+    "update": {
+      "voice_input": {
+        "enabled": true,
+        "provider": "local",
+        "model": "parakeet-tdt-0.6b-v3",
+        "retry_install": true
+      }
+    }
+  }
+}
+```
 
 To enable remote access, send the enable flag and key. The key is written to the gateway keystore and is not serialized into `gateway-settings.toml`.
 
@@ -278,16 +382,37 @@ Generated schemas include:
 - `/schemas/gateway_settings_snapshot.json`
 - `/schemas/gateway_general_settings.json`
 - `/schemas/gateway_general_settings_update.json`
+- `/schemas/gateway_self_improvement_settings.json`
+- `/schemas/gateway_self_improvement_model_selection.json`
 - `/schemas/gateway_memory_settings.json`
 - `/schemas/gateway_memory_model_selection.json`
 - `/schemas/gateway_memory_model_selection_source.json`
 - `/schemas/gateway_thread_episodic_settings.json`
 - `/schemas/gateway_thread_episodic_settings_update.json`
+- `/schemas/gateway_thread_episodic_vector_search_settings.json`
+- `/schemas/gateway_thread_episodic_vector_search_settings_update.json`
+- `/schemas/gateway_thread_episodic_vector_provider.json`
+- `/schemas/gateway_thread_episodic_vector_provider_key_status.json`
+- `/schemas/gateway_thread_episodic_vector_refill_status.json`
+- `/schemas/gateway_thread_episodic_vector_local_model_status.json`
+- `/schemas/gateway_thread_episodic_vector_refill_status_changed_notification.json`
 - `/schemas/gateway_cli_runtime_settings.json`
 - `/schemas/gateway_cli_runtime_instance_settings.json`
+- `/schemas/gateway_native_agent_config.json`
+- `/schemas/gateway_remote_access_transport.json`
+- `/schemas/gateway_remote_access_state.json`
+- `/schemas/gateway_remote_access_error_kind.json`
+- `/schemas/gateway_remote_access_status_changed_notification.json`
 - `/schemas/gateway_remote_access_settings.json`
 - `/schemas/gateway_remote_access_settings_update.json`
 - `/schemas/gateway_remote_access_status_snapshot.json`
+- `/schemas/gateway_settings_update.json`
+- `/schemas/gateway_voice_input_provider.json`
+- `/schemas/gateway_voice_input_settings.json`
+- `/schemas/gateway_voice_input_settings_update.json`
+- `/schemas/gateway_voice_input_runtime_snapshot.json`
+- `/schemas/gateway_voice_input_runtime_phase.json`
+- `/schemas/gateway_voice_input_status_changed_notification.json`
 
 ## Related pages
 

@@ -35,8 +35,11 @@ Cancelled and no-speech sessions create no turn and no timeline user message.
 | --- | --- | --- |
 | `voice/chunk/ack` | `VoiceChunkAckNotification` | The gateway accepted an audio chunk sequence for a session. |
 | `voice/session/result` | `VoiceSessionResultNotification` | A voice session reached a terminal outcome. |
+| `gateway_voice_input_status_changed` | `GatewayVoiceInputStatusChangedNotification` | Voice configuration or local transcription-model readiness changed. The payload contains the full `voice_input` settings snapshot. |
 
 `voice/session/result` does not carry transcript text. A successful transcript is visible through the normal `turn/started`, user-message, item, and timeline notifications for the created turn.
+
+Clients should use `gateway_voice_input_status_changed` to refresh voice controls while a local model is downloading, installing, loading, or recovering from an error. The notification is separate from an active `voice/session/*` lifecycle.
 
 ## Status
 

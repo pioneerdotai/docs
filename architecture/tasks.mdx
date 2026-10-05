@@ -107,6 +107,8 @@ The parent turn is not allowed to silently finish while attached tasks created b
 
 When `task/wait` returns review-required candidates, the task tool provider exposes `task_accept` and `task_revise` to the parent agent. `task_accept` finalizes the candidate. `task_revise` requires explicit feedback and keeps the parent turn active while the child revision runs.
 
+If the review content is truncated, the parent agent can call `task_result` with the exact candidate id from `task/wait` and continue with the returned cursor. The tool reads a bounded reviewer-safe projection of that immutable candidate, so the parent can inspect the full result without exposing extraction diagnostics, source runtime identifiers, host paths, or task configuration. A revision produces a new candidate, which prevents a read for one round from being confused with the next round.
+
 Child agent turns run through the same agent loop as foreground agent turns, including turn preflight before the child main provider request. They receive a task runtime hook context so memory policy and post-turn extraction can distinguish task-owned context from ordinary user-thread context.
 
 Child turns also receive a permission profile and security cap derived from the parent turn or task policy. The cap is restrictive: policy intersection keeps `deny` stricter than `ask`, `ask` stricter than `allow`, and the effective mode cannot become broader than the parent/task contract. Filesystem roots, network policy, process policy, and sandbox mode are also intersected so delegated work cannot silently gain more access than the parent turn or task allowed.
@@ -114,6 +116,22 @@ Child turns also receive a permission profile and security cap derived from the 
 ## Retries, locks, and deliveries
 
 Retry policy can schedule retry runs after failures. Write locks prevent unsafe concurrent writes across task scopes. Delivery policy controls where task results go after terminal state, and delivery processing is run by the gateway background worker.
+
+A delivery is a durable record with a delivery key, target, result or error snapshot, status, attempt count, next-attempt time, and optional delivered turn or notification id. Thread delivery resolves a semantic target such as the origin thread, current thread, collaboration root, or an exact thread to a canonical thread id before the task is persisted. Webhook delivery stores a fingerprint rather than exposing a secret URL in ordinary projections.
+
+Delivery processing records `queued`, `started`, `delivered`, `failed`, and `cancelled` state. Each attempt retains its number, timestamps, HTTP status when applicable, and an error or response fingerprint. A retry or gateway restart therefore does not create an invisible duplicate handoff. Clients can inspect `task/deliveries` and use delivery events to show whether the result is still being delivered.
+
+User-notification delivery is a first-class target. The gateway writes a durable notification for the intended principal, and clients read it with `task/user_notification/list` and acknowledge it with `task/user_notification/acknowledge`. Acknowledging a notification changes inbox state; it does not remove the task result.
+
+Cleanup for an attached task is a durable terminal effect. The turn prepares the cleanup contract, and the gateway runs it from the native terminal-effect outbox after the terminal commit. This keeps cleanup out of the terminal acknowledgement path and gives it a retry, claim, and unresolved state. The cleanup handler is idempotent and uses the runtime contract captured by the originating turn, so a later task or provider change cannot silently reinterpret an old obligation.
+
+## Blocked work and readmission
+
+An agent task can become blocked when its policy, permission cap, provider, runtime, write lock, or execution window prevents progress. When a task is blocked, active recurring triggers are paused atomically so the scheduler does not keep creating runs that will fail for the same reason. The task remains inspectable with its error and blocked timestamp.
+
+An authorized caller can explicitly resume or readmit blocked work after fixing the condition. Readmission creates a new execution decision under the current authorization and policy snapshot. It does not blindly reuse a stale lease or silently widen the task's permissions. `task/resume` is also used for paused triggers, so clients should distinguish trigger resumption from a new run after a blocked state by the returned task and run state.
+
+The public task configuration path is authorization-gated. Clients can render task settings from capability snapshots, but the gateway revalidates task creation, update, pause, resume, cancellation, review, delivery, and artifact operations at the mutation boundary.
 
 Startup reconciliation repairs tasks and runs that were active when the gateway stopped. This is why task state is stored durably and projected rather than kept only in runtime memory.
 
@@ -124,3 +142,5 @@ Startup reconciliation repairs tasks and runs that were active when the gateway 
 - [Permission System](/architecture/permissions) explains task permission caps, security caps, and turn permission profile inheritance.
 - [Prompt And Context](/architecture/prompt) explains the task orchestration prompt section.
 - [Persistence Layer](/architecture/persistence) explains task events and task projectors.
+- [Agent Domain](/architecture/agent-domain) explains execution identities and delegated task actions.
+- [Observability](/architecture/observability) explains task recovery, database repair, and operation diagnostics.

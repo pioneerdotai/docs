@@ -22,11 +22,13 @@ If you installed the gateway separately, confirm it is running:
 pioneer status
 ```
 
-For a remote gateway, add a new connection in the desktop app. Use the host and port of the gateway machine, plus a token created on that machine:
+For a remote gateway, add a new connection in the desktop app. Use the host and port of the gateway machine, then create a one-time activation code on that machine:
 
 ```bash
-pioneer issue-superuser-token
+pioneer device create
 ```
+
+Enter the activation code in the client gateway setup. Pioneer creates a device and session for this client. The code is short-lived and is not used for later requests.
 
 Give the connection a name that describes the environment, not the hardware. `Work`, `Study`, `Home`, and `Sandbox` are usually more useful than `ubuntu-4vcpu-nyc`.
 

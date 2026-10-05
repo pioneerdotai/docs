@@ -42,8 +42,9 @@ Pioneer uses domain-specific unavailable/rejection DTOs heavily. Prefer returnin
 | Group | Examples |
 |---|---|
 | Workspaces | `workspace/list`, `workspace/create`, `workspace/default`, `workspace/select`, `workspace/update` |
-| Threads | `thread/start`, `thread/get`, `thread/history`, `thread/tree`, `thread/timeline/page`, folder operations |
-| Turns | `turn/start`, `turn/cancel`, `turn/resume`, `turn/get`, `turn/items`, `turn/work/page`, `turn/work/items/get`, `turn/permission/request/respond` |
+| Identity and access | `auth/*`, `authorization/capabilities`, invitation, member, and workspace-member methods |
+| Threads | `thread/start`, `thread/update`, `thread/get`, `thread/tree`, `thread/timeline/page`, participant, read, patch-history, file-view, and folder operations |
+| Turns | `turn/start`, message edit/delete/revisions, `turn/cancel`, `turn/resume`, `turn/get`, `turn/items/page`, `turn/work/page`, `turn/work/items/get`, `turn/permission/request/respond` |
 | Voice | `voice/status`, `voice/session/start`, `voice/session/finalize`, `voice/session/cancel`; binary `VOC1` chunk frames |
 | Providers | `provider/list`, `provider/models/list`, `provider/embedding_models/list`, `provider/transcription_models/list`, `provider/configure`, `provider/set_api_key`, `provider/delete_api_key` |
 | CLI runtimes | `cli_runtime/list`, `cli_runtime/refresh`, `cli_runtime/list_models`, `cli_runtime/thread_binding/get`, `cli_runtime/thread/fork`, `cli_runtime/thread/compact`, `cli_runtime/turn/steer`, `cli_runtime/review/start`, proxy, login, and request-response methods |
@@ -51,7 +52,9 @@ Pioneer uses domain-specific unavailable/rejection DTOs heavily. Prefer returnin
 | Skills | `skills/list`, `skills/install`, `skills/update`, `skills/uninstall`, `skills/pack/install`, `skills/pack/update`, `skills/pack/uninstall`, `skills/health`, upload and policy methods |
 | Memory | `memory/search`, `memory/get`, `memory/remember`, `memory/forget`, candidate review methods |
 | MCP | `mcp/list`, `mcp/install`, `mcp/policy/set`, `mcp/server/restart`, `mcp/uninstall`, `mcp/server/details` |
-| Tasks | `task/create`, `task/get`, `task/list`, `task/tree`, `task/events`, `task/wait`, `task/cancel`, `task/reschedule`, `task/detach`, `task/pause`, `task/resume`, `task/agenda`, `task/deliveries` |
+| Tasks | `task/create`, `task/get`, `task/list`, `task/tree`, `task/events`, `task/wait`, `task/accept`, `task/revise`, `task/cancel`, `task/reschedule`, `task/detach`, `task/pause`, `task/resume`, `task/agenda`, `task/deliveries`, and user notifications |
+| Agent domain | `agent/route/create`, `agent/route/list`, `agent/route/revoke` |
+| Patch history | Thread and turn patch-step/history/diff methods, plus file view grants |
 
 `crates/protocol` also exports `TaskUpdateParams`, `TaskUpdateResponse`, and the `task/update` method constant for task update contracts used by the task service and model-facing `task_update` tool. The gateway JSON-RPC dispatcher does not currently route `task/update` as a client method.
 
@@ -63,7 +66,7 @@ The gateway treats durable agent events as the source for many notifications. A 
 
 ## Events versus read models
 
-Protocol notifications are not a substitute for durable storage. They are live delivery hints and UI synchronization messages. A reconnecting client should be able to call read methods such as thread history, turn items, task events, settings get, skills list, or MCP list to reconstruct state.
+Protocol notifications are not a substitute for durable storage. They are live delivery hints and UI synchronization messages. A reconnecting client should be able to call read methods such as `thread/timeline/page`, `turn/items/page`, `turn/work/page`, task events, settings get, skills list, or MCP list to reconstruct state.
 
 This is why many gateway paths both persist events and publish notifications. The persisted event/read model is the source of truth; notification fanout is how connected clients stay current.
 
@@ -125,7 +128,7 @@ Examples:
 - provider keys are written through provider key methods and read back as configured/unconfigured state;
 - MCP `env` and `headers` secrets are redacted after install;
 - remote-access key updates return `has_key`, not the key;
-- desktop and mobile store gateway bearer tokens in their own platform stores and refer to token refs in registries.
+- desktop and mobile store device-session credentials in their own platform stores and refer to session refs in gateway registries.
 
 If a protocol response would echo a raw secret, the design is wrong.
 

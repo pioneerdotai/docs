@@ -8,16 +8,15 @@ The `pioneer` CLI manages the gateway service and provides maintenance commands 
 
 Use it to:
 
-- installing the gateway on a server
-- checking gateway health
-- starting or stopping the service
-- updating gateway binaries
-- issuing a token for protocol clients
-- checking keystore status and permissions
-- cleaning orphan MCP secret values
-- rotating the superuser JWT signing material
-- scanning task runtime invariants in a gateway database
-- debugging a desktop connection problem
+- install the gateway on a server
+- check gateway health
+- start or stop the service
+- update gateway binaries
+- create a device activation code for a client
+- check keystore status and permissions
+- clean orphan MCP secret values
+- scan task runtime invariants in a gateway database
+- debug a desktop connection problem
 
 ## Common commands
 
@@ -26,10 +25,9 @@ pioneer status
 pioneer start
 pioneer stop
 pioneer update
-pioneer issue-superuser-token
+pioneer device create
 pioneer secrets status
 pioneer secrets garbage-collection --dry-run
-pioneer secrets rotate-jwt-token superuser
 pioneer task-invariants --db ~/.pioneer/gateway.db
 pioneer version
 pioneer help
@@ -42,9 +40,9 @@ Several commands support `--json`:
 ```bash
 pioneer status --json
 pioneer start --json
+pioneer device create --json
 pioneer secrets status --json
 pioneer secrets garbage-collection --json
-pioneer secrets rotate-jwt-token superuser --json
 pioneer task-invariants --db ~/.pioneer/gateway.db --json
 pioneer version --json
 ```
@@ -100,5 +98,6 @@ The service runs as the current OS user.
 ## Further reading
 
 - [Gateway Architecture](/architecture/gateway) explains the service the CLI starts and stops.
-- [Secret Storage](/architecture/secrets) explains the keystore commands and superuser token material.
+- [Identity and authentication](/architecture/identity-and-authorization) explains device activation, sessions, and client access.
+- [Secret Storage](/architecture/secrets) explains keystore-backed credentials and cleanup.
 - [Persistence](/architecture/persistence) explains the gateway database used by task invariant checks.
