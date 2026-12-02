@@ -36,6 +36,8 @@ Labels are kept at operational cardinality. They identify stable operation, prov
 
 Startup is measured as a stage report rather than one opaque duration. Gateway stages include configuration and secret readiness, database setup, migrations or startup repair, provider readiness, task recovery, and service readiness. Desktop and mobile record connection, authentication, bootstrap, projection, and first usable state through their respective startup reports.
 
+Turn-start traces split the path to first model output into bounded phases. They include database admission, pool, execution, and commit timings plus work counts for measured phases, so operators can separate gateway preparation from runtime startup. Detailed child observations are capped; SQL, prompts, and request identifiers are not collected.
+
 ## Provider readiness
 
 Provider readiness is supervised by the gateway. A provider can be configured but not ready because its credentials, endpoint, model catalog, or network path is unavailable. The readiness supervisor exposes a state and diagnostics that clients can use without treating a transient probe failure as a missing configuration.
@@ -96,6 +98,7 @@ For a reconnecting client, notifications are hints. Rebuild state from `thread/t
 | Shared initialization and consent | `crates/observability/src/lib.rs` |
 | OTLP exporters and flush | `crates/observability/src/telemetry.rs` |
 | Startup reports | `crates/observability/src/startup.rs` |
+| Turn-start traces | `crates/observability/src/turn_startup.rs` |
 | Operation traces | `crates/observability/src/operations.rs` |
 | Performance metrics | `crates/observability/src/performance.rs` |
 | Patch metrics | `crates/observability/src/patch_telemetry.rs` |

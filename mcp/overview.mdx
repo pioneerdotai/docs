@@ -28,6 +28,8 @@ Workspace scope keeps environments separate. A work workspace can connect to wor
 
 MCP secrets are scoped the same way. Pioneer keeps visible MCP settings redacted and stores actual secret values, such as `env` and `headers`, in the gateway secret store.
 
+HTTP MCP servers that require OAuth can use browser sign-in. The client handles the redirect and returns the authorization result to the gateway; access and refresh tokens stay in the gateway secret store. See [Connecting MCP Servers](/mcp/connecting) for the desktop flow and [MCP API](/protocol/mcp) for client integrations.
+
 ## Enabled and implicit MCP
 
 MCP servers can be enabled or disabled. A disabled server can stay configured on the gateway, but agents should not use its tools.

@@ -13,10 +13,11 @@ The gateway is the MCP host. If a desktop app is connected to a remote gateway, 
 |---|---|---|---|
 | `mcp/list` | `McpListParams` | `McpListResponse` | List installed MCP servers for a workspace. |
 | `mcp/install` | `McpInstallParams` | `McpInstallResponse` | Install or update servers from MCP JSON config. |
+| `mcp/oauth` | `McpOAuthParams` | `McpOAuthResponse` | Start or cancel sign-in, handle an OAuth callback, or disconnect an installation. |
 | `mcp/policy/set` | `McpPolicySetParams` | `McpPolicySetResponse` | Enable/disable a server or implicit invocation. |
 | `mcp/server/restart` | `McpServerRestartParams` | `McpServerRestartResponse` | Restart one server runtime. |
 | `mcp/uninstall` | `McpUninstallParams` | `McpUninstallResponse` | Remove one server installation. |
-| `mcp/server/details` | `McpServerDetailsParams` | `McpServerDetailsResponse` | Load catalog, health, audit, and recent binding details. |
+| `mcp/server/details` | `McpServerDetailsParams` | `McpServerDetailsResponse` | Load catalog, health, audit, OAuth, and recent binding details. |
 
 ## Listing servers
 
@@ -107,6 +108,8 @@ The JSON inside `config_json` is parsed by the gateway. For HTTP servers, use a 
 
 Secret values from `env`, `headers`, tokens, and authorization fields are stored in the gateway keystore. Protocol responses use redacted transport/source data and secret refs; they do not echo raw secret values.
 
+For OAuth-capable HTTP servers, `mcp/install` can also take `oauth_redirect_uri`, the callback URI the client is ready to receive. Set `oauth_callback_unavailable` when the client could not prepare that callback. Without a callback, the installation can remain in `auth_required` until a client starts sign-in with `mcp/oauth`.
+
 ## Install result
 
 ```json
@@ -151,6 +154,47 @@ Secret values from `env`, `headers`, tokens, and authorization fields are stored
 ```
 
 `status` can be `ok`, `partial`, or `validation_error`. Individual server result status can be `installed`, `updated`, or `validation_error`. Clients should render per-server diagnostics, because a config file may contain several servers and only some may fail.
+
+## OAuth authorization
+
+Use `mcp/oauth` for browser authorization after installation or when a server needs sign-in again. Each request identifies the installation by workspace, server id, name, and scope. The client supplies a redirect URI it can receive:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "oauth-signin-1",
+  "method": "mcp/oauth",
+  "params": {
+    "workspace_id": "ws_000000000000000001",
+    "server_id": "mcp_000000000000000001",
+    "name": "calendar",
+    "scope_kind": "workspace",
+    "action": {
+      "kind": "sign_in",
+      "redirect_uri": "http://127.0.0.1:PORT/oauth/mcp/callback"
+    }
+  }
+}
+```
+
+The response only confirms that the operation was accepted. Follow `mcp/oauth/changed` for progress. When it contains an `authorization_url`, open that URL in a browser. After the browser redirects to the client, send the callback fields (`flow_id`, `state`, and `code`, plus `issuer` or `error` when present) back with the `callback` action. Treat `state`, `code`, and authorization URLs as secrets; do not log or persist them in client diagnostics.
+
+`PORT` in the example is a placeholder for a loopback port opened by the client. The authorization URL is sent only to the connection that started the sign-in; other authorized management clients receive state updates without the URL.
+
+The action variants are:
+
+| `action.kind` | Fields | Purpose |
+|---|---|---|
+| `sign_in` | `redirect_uri` | Start authorization and provide the callback URI. |
+| `callback` | `flow_id`, `state`, optional `code`, `issuer`, and `error` | Return the browser result to the gateway. |
+| `cancel` | `flow_id` | Cancel a pending authorization flow. |
+| `disconnect` | None | Clear authorization for the installation. |
+
+Generated schemas: [`McpOAuthParams`](/schemas/mcp_oauth_params.json), [`McpOAuthAction`](/schemas/mcp_oauth_action.json), [`McpOAuthResponse`](/schemas/mcp_oauth_response.json), [`McpOAuthNotification`](/schemas/mcp_oauth_notification.json), and [`McpOAuthState`](/schemas/mcp_oauth_state.json).
+
+Use the `cancel` action with the active `flow_id` to stop a pending sign-in. Use `disconnect` to remove authorization for the installation. OAuth tokens are stored by the gateway and are not returned by the protocol.
+
+The notification state can be `idle`, `preparing`, `awaiting_callback`, `exchanging`, `resolving`, `authorized`, `auth_required`, `insufficient_scope`, `denied`, `cancelled`, `timed_out`, `failed`, `retired`, or `cleanup_required`. `retired` means a flow is no longer the active presentation; it does not cancel an existing authorization. `cleanup_required` reports credentials that may need cleanup. Management details include `oauth_state` and `oauth_cleanup_available` for callers allowed to manage that installation.
 
 ## Policy
 
@@ -258,6 +302,8 @@ The response includes:
 | `catalog.resource_templates` | Parameterized resource templates. |
 | `catalog.prompts` | MCP prompts exposed by the server. |
 | `health` | Runtime state, status reason, last error, retry info, catalog version, and stderr tail. |
+| `management.oauth_state` | OAuth authorization state for callers allowed to manage the installation. |
+| `management.oauth_cleanup_available` | Whether the gateway reports OAuth credentials that can be cleared. |
 | `audit` | Recent policy/tool decisions. |
 | `recent_bindings` | Recent gateway callable names bound to raw MCP tool names. |
 
@@ -287,5 +333,6 @@ Uninstalling removes the server installation and writes audit events. It does no
 | `mcp/changed` | Server installation or policy changed; refresh `mcp/list`. |
 | `mcp/server/status_changed` | A server runtime changed state or status. |
 | `mcp/server/catalog_changed` | Server tools/resources/prompts changed; refresh details or list. |
+| `mcp/oauth/changed` | An OAuth sign-in, callback, cancellation, or cleanup operation changed state. |
 
 For clients, these notifications are invalidation signals. The gateway remains the source of truth for current server state.

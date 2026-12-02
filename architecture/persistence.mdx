@@ -62,6 +62,10 @@ Tasks have their own event stream. `AppendedTaskEvent` includes event id, task i
 
 The task projector maintains task read models: tasks, triggers, runs, dependencies, agent specs, deliveries, delivery attempts, write locks, and task trees.
 
+## Frozen context and compaction retention
+
+Native context compaction freezes the conversation and imported inputs used to build a summary. Checkpoints record which input ranges they consumed. The gateway retains frozen payloads while checkpoints or active readers need them, then releases them through bounded maintenance after no live dependency remains. Expired manifests keep structural metadata so the gateway can detect expiry, but exact replay from an expired input is no longer available.
+
 ## Native terminal-effect outbox
 
 `native_terminal_effect_outbox` stores side effects that become eligible only after a canonical turn terminal commit or an accepted task result. The row contains the workspace, thread, and turn scope, the runtime generation, effect kind and gate, serialized payload, immutable payload hashes, an optional handler checkpoint, attempt state, claim lease, and completion timestamps.

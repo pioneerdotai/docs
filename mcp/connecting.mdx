@@ -61,6 +61,12 @@ Start the service outside Pioneer, confirm the gateway can reach its URL, then i
 
 Use `url` for the MCP HTTP endpoint and `headers` for authentication or routing headers. The URL must use `http` or `https`. If the gateway is remote, test connectivity from the remote host.
 
+### OAuth servers
+
+Some HTTP MCP servers start an OAuth sign-in when Pioneer connects. Install the server from the desktop app, then approve access in the browser when prompted. The app receives the redirect and passes the result to the gateway, so this also works when the gateway is remote. Pioneer stores the resulting tokens on the gateway; you do not need to paste them into `headers`.
+
+If the server later needs authorization again, open its details and sign in again. Disconnecting removes the stored authorization for that installation.
+
 ## Common config fields
 
 Every server config lives under `mcpServers` and uses the object key as the server name.

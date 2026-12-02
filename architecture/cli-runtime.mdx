@@ -133,7 +133,7 @@ Codex recovery can receive a JSONL-RPC response or notification larger than the 
 
 ## Settings and model selection
 
-Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, and optional shadow home path. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed, then supports Codex and Claude instances through the same settings contract.
+Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, optional shadow home path, and optional compaction model override. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed, then supports Codex and Claude instances through the same settings contract.
 
 Runtime network routing is also gateway-owned. A workspace can assign a validated HTTP or SOCKS proxy to a runtime. The gateway uses it when starting the native process and when probing runtime account or MCP readiness, while keeping proxy credentials out of client payloads and diagnostics.
 

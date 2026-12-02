@@ -112,7 +112,7 @@ Response shape:
 }
 ```
 
-Model metadata is advisory. Providers differ in how much information they expose, so clients must tolerate `null` for limits, pricing, lifecycle state, and individual capabilities.
+Providers differ in how much information they expose, so clients must tolerate `null` for limits, pricing, lifecycle state, and individual capabilities. The gateway uses known model limits and reasoning capabilities when preparing supported provider requests. It validates an explicitly selected reasoning effort against the selected model, and provider adapters apply available generation limits where supported. A missing value means the capability is unknown; clients should not treat `null` as a confirmed unsupported feature.
 
 Embedding and transcription catalogs use the same normalized model shape, but are separate methods because these models serve gateway services rather than ordinary chat selection. Use the embedding catalog for thread-context/vector-search configuration and the transcription catalog for voice input settings.
 

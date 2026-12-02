@@ -399,6 +399,8 @@ Composer-selected skills become compact skill prompt entries and optional skill 
 
 The response contains the updated `Turn`. A cancelled turn is represented as an interrupted/failed terminal state depending on where cancellation lands in the runtime.
 
+Clients can cancel a turn after gateway recovery resumes its execution. Keep the stop action available while the turn is running; recovery does not make it read-only.
+
 ## Resuming a blocked turn
 
 When a turn is blocked by recovery policy or an exhausted execution window, clients can resume it with `turn/resume`:
