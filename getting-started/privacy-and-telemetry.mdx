@@ -1,0 +1,81 @@
+---
+title: "Privacy and Telemetry"
+description: "See what Pioneer sends for diagnostics and turn off telemetry before or after Gateway setup."
+icon: "shield"
+---
+
+Gateway and Desktop send diagnostic telemetry by default. You can turn it off before starting either one for the first time, or change the preference in Desktop after setup.
+
+## Turn off telemetry before installation or first launch
+
+On the computer that will run Gateway, create or edit the Pioneer user config for the account that will install and run it. To turn off Desktop telemetry before first launch, set the same option on the computer and account that will run Desktop.
+
+| Platform | User config |
+| --- | --- |
+| macOS | `~/Library/Application Support/pioneer/config.toml` |
+| Linux | `~/.config/pioneer/config.toml` |
+| Windows | `%APPDATA%\pioneer\config.toml` |
+
+Add the following to the file. If it already contains a `[gateway.telemetry]` section, set `enabled` in that section.
+
+```toml
+[gateway.telemetry]
+enabled = false
+```
+
+Install Gateway or launch Desktop as usual. On an existing installation, the saved **Send telemetry** choice takes precedence over this default. To change it from the host, stop Pioneer and set `[general]` → `telemetry_enabled = false` in `gateway-settings.toml` in the [runtime home](/configuration/overview#runtime-home), then restart. The default release runtime home is `~/.pioneer`. If you need to install Gateway without starting it immediately, pass `--no-start` to the macOS or Linux installer, or `-NoStart` to the PowerShell installer.
+
+The install scripts download Pioneer and invoke its CLI. Standalone CLI commands can report errors through Sentry independently of the Gateway preference. For a terminal session that will run the installer or standalone CLI commands, set `PIONEER_SENTRY_ENVIRONMENT` to `disabled` first:
+
+<Tabs>
+  <Tab title="macOS or Linux">
+
+```bash
+export PIONEER_SENTRY_ENVIRONMENT=disabled
+```
+
+  </Tab>
+  <Tab title="Windows PowerShell">
+
+```powershell
+$env:PIONEER_SENTRY_ENVIRONMENT = "disabled"
+```
+
+  </Tab>
+</Tabs>
+
+This terminal setting applies to commands launched from that session. The config above controls the Gateway service and Desktop at startup.
+
+## Turn off telemetry after installation
+
+1. Open Pioneer Desktop and select the Gateway you want to configure.
+2. Open **Settings > General** and turn off **Send telemetry**. For a shared Gateway, ask its administrator if the control is unavailable to you.
+3. For a remote Gateway, repeat the change for each Gateway you manage. To keep Desktop telemetry off from startup on another computer, also set the local config on that computer as shown above.
+
+The Gateway stops exporting when it applies the setting. The Desktop settings screen applies the preference to the running Desktop app as well. A change does not remove reports already sent.
+
+## What Pioneer sends
+
+<Note>
+  **Pioneer’s structured metrics and traces do not collect your name, email address, or Pioneer account ID.** They also exclude prompts, conversation text, file contents, SQL statements, full settings and configuration files, and credentials such as API keys and tokens. A report can include operational details such as which model provider handled a request, how long it took, and whether it succeeded.
+</Note>
+
+Sentry error reports are a separate stream. They can include error messages, stack traces and diagnostic context. The limits above apply to structured metrics and traces.
+
+| Component | Destination | What it sends |
+| --- | --- | --- |
+| Gateway metrics and traces | Pioneer’s OTLP/HTTP collector at `telemetry.getpioneer.dev`, or endpoints set by the operator | Startup and readiness timings, provider and runtime status, time to first output, task and recovery stages, tool-call categories and outcomes, database pool waits and timings, queue depths, and counts and durations for patch operations. Where available, it also sends process resource measurements such as CPU and memory. |
+| Desktop metrics and traces | The same Pioneer collector by default | App startup, Gateway connection and readiness, opening threads and apps, time from sending a request to showing output, timeline and Markdown rendering performance, and update stages and outcomes. |
+| Mobile performance metrics and traces | The same Pioneer collector by default | Timings and outcomes for startup, Gateway connection, opening threads, and submitting requests. Mobile performance reporting is configured in the app build. |
+| Gateway, Desktop and CLI error reports | Sentry, when configured for a production build | Error events and associated diagnostic breadcrumbs, with release, environment and component information. An event can contain an error message, stack trace and fields attached to the event. |
+| Mobile error and crash reports | Sentry, when configured in the app build | Error and native crash reports, diagnostic breadcrumbs, release and environment information, and automatic session reporting. Mobile disables Sentry’s default personal-information collection and redacts authentication values in events and breadcrumbs. |
+
+OTLP reports also carry metadata such as the component, version, OS, build target and profile, timestamp and a per-run instance ID. The instance ID identifies a process run and lets us group diagnostics from that run.
+
+The Desktop **Send telemetry** setting controls Gateway and Desktop reporting. The current Mobile app uses separate build settings for performance reporting and Sentry and has no in-app opt-out for those streams.
+
+## Data needed to run your requests
+
+When you use a model provider, external agent or integration, Pioneer can send it the inputs needed to carry out the request. This may include a prompt, relevant context, files or tool inputs. Turning off telemetry does not change those connections or delete history, memory, or files from your Gateway.
+
+For endpoint configuration and implementation details, see [Telemetry settings](/configuration/reference#telemetry-settings) and [Observability](/architecture/observability). For website and service data practices, see the [Pioneer Privacy Policy](https://getpioneer.dev/privacy).
