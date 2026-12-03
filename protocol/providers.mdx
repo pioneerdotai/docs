@@ -3,7 +3,7 @@ title: "Providers API"
 description: "Listing workspace providers, listing provider models, and managing workspace-scoped API keys through the gateway."
 ---
 
-Provider methods are deliberately small. The gateway owns API provider configuration, stores credentials in its keystore, discovers models, and normalizes model metadata for clients. Configuration is workspace-scoped: every provider method takes `workspace_id`, and API keys use workspace-specific secret ids. Clients do not need to contact each model provider directly to build a model picker.
+The Gateway configures API providers and discovers models for the client's model picker. Every provider method takes a `workspace_id`. The Gateway stores each workspace's provider keys in its keystore and returns normalized model metadata.
 
 CLI-backed agent runtimes are not provider adapters. Use [CLI Runtime API](/protocol/cli-runtime) for runtime listing, runtime model catalogs, approvals, and `cliAgentRuntime` turn execution.
 
@@ -112,7 +112,7 @@ Response shape:
 }
 ```
 
-Providers differ in how much information they expose, so clients must tolerate `null` for limits, pricing, lifecycle state, and individual capabilities. The gateway uses known model limits and reasoning capabilities when preparing supported provider requests. It validates an explicitly selected reasoning effort against the selected model, and provider adapters apply available generation limits where supported. A missing value means the capability is unknown; clients should not treat `null` as a confirmed unsupported feature.
+Providers differ in how much information they expose, so clients must tolerate `null` for limits, pricing, lifecycle state, and individual capabilities. The gateway uses known model limits and reasoning capabilities when preparing supported provider requests. It validates an explicitly selected reasoning effort against the selected model, and provider adapters apply available generation limits where supported. Treat `null` as unknown. A provider that omits a capability may still support it.
 
 Embedding and transcription catalogs use the same normalized model shape, but are separate methods because these models serve gateway services rather than ordinary chat selection. Use the embedding catalog for thread-context/vector-search configuration and the transcription catalog for voice input settings.
 
@@ -218,3 +218,7 @@ Provider setup is workspace-local inside a gateway. A client connected to three 
 For ordinary API-provider thread creation and turn execution, pass the selected provider id through `model_provider` and the selected model id through `model`. For CLI-backed turns, pass the selected runtime through `execution_backend` instead. See [Threads API](/protocol/threads), [Turns API](/protocol/turns), and [CLI Runtime API](/protocol/cli-runtime).
 
 When a client has a selected reasoning effort, include it in the thread or turn model selection path that supports reasoning effort. Do not invent effort values: use the canonical values returned in model metadata or normalized by shared client helpers.
+
+## Native model metadata
+
+Provider model rows can include `context_authority`, `context_tiers`, and `service_modes`. Context tiers report normalized options and whether the price order is known. Service modes retain model-specific descriptors and their source status. Display only choices that are admitted for the selected provider authority and model. Refresh metadata when the endpoint, credentials, or model changes.

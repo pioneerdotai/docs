@@ -3,7 +3,7 @@ title: "MCP API"
 description: "Installing MCP servers, listing catalogs, changing policy, restarting runtimes, and reading server details."
 ---
 
-MCP servers extend the gateway with external tools, resources, resource templates, and prompts. Pioneer follows the [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro), while the Pioneer protocol manages installation, runtime state, policy, health, and catalog visibility around those servers.
+The Gateway connects to servers over the [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) to access tools, resources, resource templates, and prompts. Pioneer RPCs manage installation, runtime state, policy, health, and catalog visibility.
 
 The gateway is the MCP host. If a desktop app is connected to a remote gateway, stdio server commands run on the remote machine and HTTP server URLs must be reachable from that remote machine.
 
@@ -153,7 +153,7 @@ For OAuth-capable HTTP servers, `mcp/install` can also take `oauth_redirect_uri`
 }
 ```
 
-`status` can be `ok`, `partial`, or `validation_error`. Individual server result status can be `installed`, `updated`, or `validation_error`. Clients should render per-server diagnostics, because a config file may contain several servers and only some may fail.
+`status` can be `ok`, `partial`, or `validation_error`. Each server reports its own status as `installed`, `updated`, or `validation_error`. Clients should render per-server diagnostics, because a config file may contain several servers and only some may fail.
 
 ## OAuth authorization
 
@@ -190,7 +190,7 @@ The action variants are:
 | `cancel` | `flow_id` | Cancel a pending authorization flow. |
 | `disconnect` | None | Clear authorization for the installation. |
 
-Generated schemas: [`McpOAuthParams`](/schemas/mcp_oauth_params.json), [`McpOAuthAction`](/schemas/mcp_oauth_action.json), [`McpOAuthResponse`](/schemas/mcp_oauth_response.json), [`McpOAuthNotification`](/schemas/mcp_oauth_notification.json), and [`McpOAuthState`](/schemas/mcp_oauth_state.json).
+Generated schemas: [`McpOAuthParams`](https://github.com/pioneerdotai/pioneer/blob/main/schemas/mcp_oauth_params.json), [`McpOAuthAction`](https://github.com/pioneerdotai/pioneer/blob/main/schemas/mcp_oauth_action.json), [`McpOAuthResponse`](https://github.com/pioneerdotai/pioneer/blob/main/schemas/mcp_oauth_response.json), [`McpOAuthNotification`](https://github.com/pioneerdotai/pioneer/blob/main/schemas/mcp_oauth_notification.json), and [`McpOAuthState`](https://github.com/pioneerdotai/pioneer/blob/main/schemas/mcp_oauth_state.json).
 
 Use the `cancel` action with the active `flow_id` to stop a pending sign-in. Use `disconnect` to remove authorization for the installation. OAuth tokens are stored by the gateway and are not returned by the protocol.
 
@@ -224,7 +224,7 @@ Omit `enabled` or `allow_implicit_invocation` to preserve the current value.
 
 ## Explicit turn selection
 
-An MCP server can remain not implicit and still be used in one turn through `turn/start.capabilities`:
+When implicit invocation is off, select the MCP server for a single turn through `turn/start.capabilities`:
 
 ```json
 {

@@ -1,112 +1,45 @@
 ---
-title: "Highlights"
-description: "The main product capabilities and design choices in Pioneer."
+title: "What You Can Do with Pioneer"
+sidebarTitle: "What you can do"
+description: "Find the Pioneer feature that fits what you're trying to do."
 icon: "sparkles"
 ---
 
-The basic Pioneer setup has four parts: a client, a gateway, a workspace, and a thread. The client connects to the gateway, the workspace holds the related settings and data, and the thread is where you work with a model. The gateway can also run tools, retain durable facts, use skills, connect MCP servers, and run tasks.
+## Work through a conversation
 
-### Gateway-centered design
+- <span id="thread-modes" /> Choose [Ask, Chat, or Agent](/desktop/threads#choose-ask-chat-or-agent) according to who should receive your message and whether the assistant needs tools.
+- <span id="real-tools" /> [Agent tools](/desktop/tools) can read files, look things up, or act in a connected service if allowed.
+- <span id="permissions-and-sandboxing" /> [Permission modes](/getting-started/permissions) tell you when Pioneer asks before a tool action and how to inspect what it wants to do.
+- <span id="explicit-artifacts" /> [Artifacts](/desktop/artifacts) keep uploaded documents and generated files with the thread.
+- <span id="async-work-by-default" /> [Keep working while the agent works](/desktop/threads#keep-working-while-the-agent-works) and open the task card when you want to check progress.
+- <span id="workspace-management" /> [Workspaces and folders](/desktop/workspace) help you keep unrelated conversations and their settings apart.
 
-The gateway is where Pioneer work actually happens. If the gateway runs on your laptop, tools touch your laptop environment. If it runs on a server, tools touch the server environment.
+## Work with other people and devices
 
-### Local or remote deployment
+- <span id="gateway-centered-design" /> The [Gateway](/getting-started/concepts#gateway) runs the work and keeps the results.
+- <span id="local-or-remote-deployment" /> [Run a local Gateway or connect to a remote one](/getting-started/installation) depending on where the work should happen.
+- <span id="one-client-many-gateways" /> Use the [Gateway switcher](/desktop/overview#multiple-gateways-and-other-clients) to move between environments.
+- <span id="shared-client-core" /> Open the [same workspace on Mobile](/mobile/overview#consistency-with-desktop) to continue where you left off on Desktop.
+- <span id="protocol-first-architecture" /> For technical details, see [how Pioneer clients communicate with the Gateway](/architecture/protocol).
+- <span id="cross-platform-packaging" /> Choose the [Desktop package for your operating system and processor](/getting-started/installation#local-desktop-install).
+- <span id="multi-language-clients" /> Change [Desktop language](/desktop/overview#localization) or [Mobile language](/mobile/overview#builds-and-locales) in the app settings.
+- <span id="voice-input" /> Use [Voice Input](/desktop/voice-and-calls#speak-a-request-to-the-assistant) to dictate to people or to the assistant.
 
-Run a gateway on your computer for local work, or host one on a server when the files and tools should stay elsewhere. Separate gateways keep environments such as work, study, and home apart.
+## Extend what the agent can do
 
-### One client, many gateways
+- <span id="bring-your-own-model-or-runtime" /> [Connect an API provider, local model, or CLI source](/providers/overview) and select the model in a thread.
+- <span id="cli-agent-runtime" /> Set up [CLI Providers](/providers/others#cli-agent-runtimes) for an installed agent program such as Codex CLI.
+- <span id="keystore-backed-secrets" /> Enter credentials in [provider forms](/providers/overview#general-connection-flow) or [integration settings](/mcp/connecting#secrets). Pioneer keeps those saved values on the Gateway.
+- <span id="mcp-servers" /> [MCP connections](/mcp/overview) give the agent access to tools or information from another service.
+- <span id="skills" /> [Skills](/skills/overview) give the agent a reusable checklist or method.
 
-Connect the desktop or mobile app to several gateways and switch between their execution environments. Each gateway keeps its own state.
+## Make repeat work easier
 
-### Shared client core
-
-Desktop and mobile are different clients of the same gateway model. A workspace, thread, provider, skill, MCP server, and task have the same meaning in both clients.
-
-### Workspace management
-
-Create, switch, and rename workspaces inside a gateway. Each workspace keeps its own threads, provider keys, MCP servers, skills, tasks, and artifacts.
-
-### Thread modes
-
-Use **Message** mode for direct conversations and **Agent** mode when the thread should plan, use tools, and work through multi-step tasks.
-
-### Async work by default
-
-In collaborative threads, sending a message starts independent work in the background. The composer stays available, so you can continue the conversation, start another request, or work in a different thread while the agent continues. Each request keeps the settings it started with, and its live status appears in a separate task card. Open that card to follow the child conversation; when the work is ready, the result returns to the original thread.
-
-### Thread tree AGENTS.md
-
-Create `AGENTS.md` at the thread tree root or inside any thread folder to keep persistent agent instructions close to the work they affect. Threads inherit the nearest active file from their folder ancestry.
-
-### Multi-agent workflows
-
-Tasks can split work into subagents. The parent agent receives each result and can accept it or ask for a revision with specific feedback.
-
-### Agent memory
-
-In agent mode, Pioneer can recall durable facts, preferences, project decisions, and recurring instructions across turns when memory is enabled.
-
-Pioneer also has a separate thread-context layer for searchable conversation history. Durable memory remembers long-lived facts; thread context helps recover useful old discussion snippets without sending the full transcript every time. Both layers run under workspace policy and have bounded recall and indexing work.
-
-### Bring your own model or runtime
-
-Pioneer supports API providers such as OpenAI, Anthropic, OpenRouter, Gemini, Azure OpenAI, Bedrock, Ollama, Copilot, GLM, Telnyx, and OpenAI-compatible endpoints. CLI-backed runtimes such as Codex CLI and Claude Code have separate configuration because they manage their own process and execution state.
-
-### Keystore-backed secrets
-
-Provider keys, MCP secrets, remote-access keys, and gateway access tokens are treated as secrets. They are stored by the gateway or by the client platform secret store, not as ordinary visible settings.
-
-### Real tools
-
-Agents can use shell sessions, file reads, native patch application, grep, web search and fetch, URL downloads, computer use, MCP tool proxying, and dynamic skill tools. File changes are admitted through the turn permission and filesystem policy, and the gateway records patch history when it can verify the change.
-
-### Permissions and sandboxing
-
-Each agent turn has a permission mode and resolved security policy. Pioneer can allow, ask, audit, or block tool actions; check filesystem roots and network policy; constrain process execution; and use native or provider sandbox backends where the selected execution path supports them.
-
-### Voice input
-
-Mobile and shared client contracts support gateway-owned voice sessions. The client streams microphone chunks, the gateway transcribes, and successful sessions become normal turns with ordinary timeline and permission behavior.
-
-Voice transcription can also run locally on the gateway. Choose a supported local transcription model when local processing or offline use matters; Pioneer downloads, verifies, loads, and reports the model's preparation state without requiring a transcription API key. Temporary model or transcription failures have explicit error states and can be retried.
-
-### MCP servers
-
-Install and manage servers compatible with [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro) per gateway and current workspace, track their health and catalog, and expose their tools to agents through the gateway. New servers are explicit-only by default and can be attached to a turn from the composer.
-
-### Skills
-
-Pioneer supports skills compatible with the [Agent Skills specification](https://agentskills.io/home), including installation, validation, trust gates, dependency preflight, gateway and current workspace availability, upload flow, and health diagnostics. New skills are explicit-only by default and can be attached to a turn from the composer.
-
-### Tasks
-
-Run scheduled and on-demand tasks for repeatable work. Tasks can retry, report progress, depend on other tasks, create subagents, and keep reviewable results.
-
-### Protocol-first architecture
-
-Pioneer has a documented protocol for clients and integrations. Most users do not need it, but it gives advanced users and developers a stable place to build from.
-
-### CLI agent runtime
-
-The gateway can drive CLI-backed agent runtimes when they are installed and authenticated on the gateway host. Codex CLI and Claude Code have their own process, session, model, approval, and recovery behavior, so Pioneer exposes them as a separate runtime surface.
-
-Accounts and collaboration are gateway features as well. Clients use device activation and renewable sessions, can invite members to workspaces, and can manage thread participants and message revisions when their capabilities allow it.
-
-### Explicit artifacts
-
-Pioneer copies uploaded files to the gateway as artifacts before a turn. Register agent-created result files as artifacts when they should appear in the UI, remain downloadable, or stay linked to the thread.
-
-### Cross-platform packaging
-
-Gateway builds target macOS, Linux, and Windows. Desktop packaging targets DMG, AppImage, and MSI.
-
-### Multi-language clients
-
-Desktop and mobile UI locales are available for English, German, Spanish, French, Hindi, Japanese, Russian, and Chinese.
+- <span id="thread-tree-agents-md" /> [Saved instructions](/desktop/agents-md) apply to threads in a folder.
+- <span id="agent-memory" /> Use [Memory](/desktop/memory) to carry facts or preferences into future work.
+- <span id="tasks" /> [Run a task once](/tasks/overview#start-with-boring-tasks), review the result, then [schedule it](/tasks/scheduling) if the work repeats.
+- <span id="multi-agent-workflows" /> [Split work among subagents and review the results](/tasks/automation) before using the combined answer.
 
 ## Further reading
 
-- [Architecture Overview](/architecture/overview) explains the main backend systems.
-- [Gateway](/architecture/gateway) explains why work happens where the gateway runs.
-- [Client Architecture](/architecture/clients) explains how desktop and mobile clients share gateway-facing logic.
-- [Tasks Architecture](/architecture/tasks) explains task runs, subagents, review, and scheduling.
+[Quick Start](/getting-started/quickstart) takes you through a first conversation. [Core Concepts](/getting-started/concepts) explains labels you may see along the way.

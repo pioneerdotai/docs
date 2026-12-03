@@ -1,83 +1,52 @@
 ---
-title: "Account and collaboration"
-description: "Activate clients, manage sessions and members, invite people, and work together in Pioneer threads."
+title: "Accounts and Collaboration"
+description: "Connect another device, invite someone, and control who can see your conversations."
 icon: "users"
 ---
 
-Pioneer now treats a gateway connection as an account session rather than a permanent shared token. The same account can have several desktop or mobile devices, belong to several workspaces, and participate in private or collaborative threads according to its current access.
+Use a device activation to connect another computer or phone to **your existing account**. Use an invitation to give **another person** their own account and access. Both credentials are for one-time use.
 
 ## Activate a device
 
-On the gateway host, create a one-time code:
+1. On a device already connected to the right Gateway, open **Settings > Account > Devices** on Desktop. Select **Add**. On Mobile, open **Settings > Devices** and choose **Create activation code** if available.
+2. On the new device, add the same Gateway using an address it can reach. Scan the activation QR code, open the activation link, or enter the one-time code when the client asks for it. If the code expires or was already used, create a new one.
+3. Check that the device appears in **Devices** and open the expected workspace on the new device.
 
-```bash
-pioneer device create
-```
-
-In the desktop or mobile app, add the gateway and complete the activation flow. The gateway creates a device and session for that installation. The code expires after a short time and is used only for activation. Later requests use the session credentials stored by the client.
-
-For a remote gateway, the code must be created on the machine that owns the gateway. The client address and the gateway address do not need to be the same. Tools, files, providers, tasks, and artifacts still belong to the gateway host.
+On a separately hosted Gateway, the host operator can use [`pioneer device create`](/cli/commands#pioneer-device-create) to add a device for the Gateway **Superuser**. A member can make a code from their own **Devices** screen. If they have lost access to every signed-in device, an authorized administrator can [create a recovery activation for that member](#members-and-workspaces).
 
 ## Profile and sessions
 
-The account area lets you edit the display name, nickname, and avatar. It also lists active sessions with their device name, platform, last-seen time, and current-session marker.
+Open **Settings > Account** on Desktop or **Settings** and your profile on Mobile. Edit the name, username, or photo that other members see. If the username is taken, choose a different one. Username rules and photo requirements appear in the form.
 
-You can sign out the current session or revoke another device. Revoking a session does not remove the principal or its workspace memberships. A suspended or removed member loses access through the gateway and active sessions are terminated.
-
-The gateway sends an access-expiring event before an access credential expires. Clients refresh in the background when possible. If a session is revoked or refresh fails, the app returns to gateway activation instead of retrying a credential indefinitely.
+Use **Devices** to see where your account is signed in. If you lose a device, revoke its session from another signed-in device. To disconnect the current device, use **Log out** on Desktop or **Sign out** on Mobile. The account and its workspace access still exist. You need a new activation to reconnect a revoked device.
 
 ## Invitations
 
-An invitation grants a role and one or more workspaces. It is tied to one gateway and expires. The recipient can preview the gateway name, inviter, role, workspace list, expiry, and transport before accepting.
+If you can manage invitations, open **Administration > Invitations** on Desktop or **Settings > Invitations** on Mobile. Choose the workspaces and role the person should have, then use **Create invitation**. Copy the invitation link or show its QR code while the confirmation is open. Revoke a pending invitation if it went to the wrong person.
 
-To join:
-
-1. Open the invitation link or paste its code into the app.
-2. Check the gateway and workspace details.
-3. Enter the profile and device name for the new installation.
-4. Accept the invitation.
-
-The app creates a session as part of acceptance. An invitation is not a reusable gateway password and does not grant access to workspaces outside its list.
+To join, open the invitation on the device you'll use. Check who invited you, the Gateway, and which workspaces it grants. Fill in the requested profile information, then choose **Accept invitation**. If the invitation is unavailable, ask the sender to check whether it expired, was revoked, or was already accepted.
 
 ## Members and workspaces
 
-Members are managed at two levels. Gateway member administration controls a principal's lifecycle. Workspace membership controls which workspaces that principal can use.
+Authorized managers can change access from **Administration > Members** on Desktop or **Settings > Members** on Mobile. Open a member's workspace access to add or remove a workspace. Remove a workspace to end their access to that project. Suspension affects the account across the Gateway and ends its sessions until access is restored. Permanent removal is irreversible.
 
-Depending on your capabilities, the administration screen can:
-
-- list members and their role presentation;
-- suspend or restore a member;
-- remove a member;
-- create an activation for a member's additional device;
-- add or remove a member from a workspace;
-- create, inspect, revoke, and accept invitations.
-
-The interface reads these controls from the gateway capability snapshot. It does not assume that every account has the same role or that a visible role name implies a fixed set of permissions.
+If a member has lost their devices, **Create recovery device** is available to authorized managers. Give the one-time recovery activation to that member so they can sign back into their own account.
 
 ## Collaborative threads
 
-Thread access and thread participants are separate from workspace membership. A collaborative thread can have a participant list that is narrower than the workspace. Owners and authorized managers can add or remove private participants; ordinary members see only what the gateway allows.
+When creating a thread, you may be asked to choose **Private** or **Workspace** visibility. **Workspace** shares the thread with members who have workspace access. **Private** limits it to allowed participants. Check the thread's visibility and the **Members** action in its header before posting sensitive material. Authorized people can change visibility or manage private participants using the available controls.
 
-In a shared thread, each submitted message can run as independent background work. The composer remains available while the task runs. A task card links the request to its child conversation, shows progress, and delivers the result back to the originating thread.
-
-Message mode is for collaboration rather than agent tool orchestration. In that mode, Pioneer hides skill and MCP controls and keeps the message flow focused on people. Replies and mentions let a participant point to a specific message or another principal without copying the whole conversation into the text.
+For an update meant for a person, choose **Chat** in the composer. Use **Reply** to connect your update to a specific message, or select a person from the mention picker where available. To get help from the model in the same thread, switch to **Ask** or **Agent**.
 
 ## Message history
 
-Your own messages can be edited or deleted when the thread capability allows it. Revisions are kept as a separate history so clients can show what changed without rewriting the timeline's identity. A read cursor records how far a participant has read and can be synchronized across devices.
-
-The timeline also preserves agent authorship. A message or task written by an agent shows the presentation captured when that work happened, even if the agent is later renamed or retired.
+Open the message menu to see whether you can edit or delete it. The available actions depend on the message and your role. **View edit history** on Mobile and the history action on Desktop show earlier revisions when available. Deletion leaves a marker in the timeline and may leave history available to authorized viewers. Editing or deleting a message does not reverse a tool action that already happened.
 
 ## Notifications
 
-Task results can be delivered back into a thread or to your durable task notification inbox. The inbox lets you find completed, failed, blocked, or review-required work after the original thread is no longer open. Acknowledge a notification after the result has been seen; acknowledging it does not delete the task or its result.
-
-Access changes, invitation changes, member changes, participant changes, message edits, deletions, and read-cursor updates arrive as live events. The app reloads the affected projection when an event arrives, so a second device sees the same gateway-owned state.
+Open **Inbox** to check task results addressed to you. Open the linked thread for the full conversation or task history. [Thread activity](/desktop/threads#thread-activity-and-inbox) tracks unread conversation activity separately.
 
 ## Further reading
 
-- [Identity, authentication, and authorization](/architecture/identity-and-authorization) explains sessions, capability snapshots, and access invalidation.
-- [Conversation timeline](/desktop/threads) explains task cards, replies, mentions, revisions, and live work.
-- [Workspace](/desktop/workspace) explains workspace selection and scope.
-- [Permission modes](/getting-started/permissions) explains approval behavior inside an authorized turn.
-- [Authentication and access API](/protocol/auth) lists the corresponding JSON-RPC methods.
+- [Continue on Mobile](/mobile/overview)
+- [Call people in a thread](/desktop/voice-and-calls#start-or-join-a-call)

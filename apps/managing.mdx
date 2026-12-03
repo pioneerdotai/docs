@@ -1,0 +1,25 @@
+---
+title: "Manage Apps"
+description: "Update App packages, control which capabilities are available, and choose what happens to App data."
+icon: "gear"
+---
+
+Open the App's details in the workspace where it's installed. Management actions are available to authorized accounts.
+
+## Update a package
+
+Choose the update action and select the new release archive. Read the preview before applying it, especially when it removes components or says that a connected service will need authorization again. If another change makes the preview stale, reopen the details and preview the package again.
+
+## Disable or configure an App
+
+Disabling an App makes it unavailable for new use. When enabled, its invocation policy controls whether Pioneer may choose its capabilities automatically or waits for explicit selection in the composer. Individual components may have their own settings and sign-in state.
+
+A managed App can unload after sitting idle and start again the next time it is needed. If you manage the App on Desktop, its auto-unload setting controls whether it stays loaded. Unloading its runtime leaves the installation and its data available.
+
+## Resume an interrupted operation
+
+Refresh the App details. If the package operation offers **Continue repair** or **Retry**, review the problem and use the available action. If only a connected tool fails, check that component's authorization. If the App itself won't start, inspect its runtime status and package compatibility for the Gateway host.
+
+## Remove an App
+
+Choose **Remove**. In the confirmation, keep the App data if you might need it again. Choose the purge option to delete the data along with the App.

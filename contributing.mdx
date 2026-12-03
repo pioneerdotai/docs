@@ -1,39 +1,38 @@
 ---
 title: "Contributing"
 description: "How to build Pioneer locally, run tests, and submit changes."
-icon: "code-pull-request"
 ---
+
+## Find the layer to change
+
+Open the [Pioneer source repository](https://github.com/pioneerdotai/pioneer). Start with the [send trace](/architecture/overview#main-flows) and [crate map](/architecture/crates). Use a concrete action to find the handler, the authoritative record, and the client that consumes it.
+
+| Change | Files and contracts to follow |
+| --- | --- |
+| A Gateway command or notification | Find the DTO and constant in `crates/protocol`, the authorization and handler in `crates/gateway/src/message`, then the typed request or reducer in `crates/client`. Verify relevant shells use that path. |
+| A field displayed only on Mobile | Check the shell-neutral projection first. Put bridge-only DTOs in `crates/client-ffi`. Regenerate the consumer's types in `pioneer-app` when the FFI contract changes. |
+| A durable field or lifecycle transition | Read the repository database rules. Review migration, generated entity, CRUD transaction, background wakeup and read projection together. [Persistence](/architecture/persistence) |
+| A tool, App, plugin or task behavior | Trace admission and resource scope before the execution handler. Check the user-facing result and the path that recovers it after reconnect or restart. |
 
 ## Prerequisites
 
-- **Rust** (2024 edition). Install it with [rustup](https://rustup.rs).
-- **SQLite** development headers (Linux: `libsqlite3-dev`)
+- Rust through rustup. The repository's `rust-toolchain.toml` pins the toolchain.
+- PostgreSQL with pgvector for source Gateway development and isolated integration-test databases.
+- Platform dependencies for the selected shell and Gateway features. The repository's CI and packaging scripts record the native inputs for each release target.
+- Bun and the iOS or Android native toolchain for development in `pioneer-app`.
 
-## Building
+## Running the Gateway and clients from source
 
-```bash
-git clone https://github.com/pioneer/pioneer
-cd pioneer
-cargo build --workspace
-```
-
-## Running the gateway
+Set `DATABASE_URL` to your dedicated development database. A repository-root `.env` can supply it for repeat runs. See [Database settings](/configuration/overview#database-settings) for resolution order.
 
 ```bash
 cargo run -p pioneer-gateway
-```
-
-## Running the desktop app
-
-```bash
 cargo run -p pioneer-desktop --bin pioneer-app
 ```
 
-## Dev mode CLI
+Run the commands in separate terminals. For the CLI service and installer development surface, use `cargo run -p pioneer-cli --features dev --bin pioneer-dev -- status`.
 
-```bash
-cargo run -p pioneer-cli --features dev --bin pioneer-dev -- status
-```
+In `pioneer-app`, use the scripts from `package.json` for native runs and contract generation. The mobile app uses a native development client with a Nitro module. Keep `PIONEER_RUST_ROOT` pointed at the intended Rust checkout when regenerating types. The default is `../pioneer`.
 
 ## Regenerating protocol schemas
 
@@ -45,18 +44,22 @@ After changing types in `crates/protocol`:
 
 Commit the updated schemas alongside the Rust changes.
 
-## Code style
+## Code style and checks
+
+Use `cargo fmt --all` for formatting and the applicable CI lint configuration. Rust unit and integration suites use Cargo Nextest. For PostgreSQL integration tests, set `PIONEER_TEST_POSTGRES_ADMIN_URL` to the maintenance database and run Nextest under the isolated database runner.
 
 ```bash
-cargo fmt --all          # format
-cargo clippy --workspace # lint
-cargo test --workspace   # test
+cargo run --locked -p pioneer-postgres-test -- cargo nextest run --locked --workspace --test-threads 2 --no-fail-fast --retries 0
 ```
 
-CI runs all three. Format and clippy violations will block merge.
+The runner applies the migrator to its template and creates disposable databases for fixtures. Follow the database and crate-specific `AGENTS.md` rules when changing persistence or client boundaries.
 
 ## Pull requests
 
 - Keep PRs focused on a single concern
 - Update or add tests for changed behavior
 - If you change the protocol, regenerate schemas and include them in the PR
+
+## Keep the docs synchronized
+
+Check RPC admission against Gateway dispatch and the active method lists in `crates/protocol/src/constants.rs`. Get wire values from `schemas/` and startup settings from `config/default.toml` and `crates/config/src/lib.rs`. Runtime settings have separate protocol DTOs. When shared client behavior changes, check the desktop UI and the mobile route and native binding before describing platform availability.

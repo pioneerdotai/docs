@@ -1,87 +1,43 @@
 ---
-title: "Desktop App Overview"
-description: "Use the Pioneer desktop app to connect gateways, manage workspaces, and run conversations."
+title: "Find Your Way Around Desktop"
+sidebarTitle: "Desktop"
+description: "Find conversations, provider settings, the gateway switcher, and account controls."
 icon: "desktop"
 ---
 
-The desktop app is Pioneer's native client. It connects to gateways, manages workspaces, lets you talk to models, and exposes tool runs, providers, skills, MCP servers, and tasks.
+## What you do in the app
 
-The desktop app is a client. It gives you control, while the gateway owns the work. Provider calls, tool execution, task runs, skills, MCP servers, and stored Pioneer state belong to the gateway you are connected to.
+Start in **Threads**. The sidebar is where you choose a workspace, browse folders, and open conversations. The main area shows the selected thread, including messages, tool actions, and results. Write in the composer at the bottom of the thread.
+
+Use the bottom bar to return to **Threads** or open the management screens. The bot icon opens **Providers**. The bar can also show **Apps**, **Plugins**, **MCP**, **Skills**, **Administration**, and **Settings**. Available buttons depend on your account. The tools a person can select for a conversation can differ from the ones they can install or manage.
 
 ## Local use
 
-For a single-machine setup, the desktop app can start and manage a local gateway. Install the app, start the gateway when prompted, add a model provider, and create a thread.
-
-In this setup, tool calls happen through the local gateway. If an agent lists files, it lists files visible to your local gateway. If it runs a shell command, Pioneer applies the selected turn permission and sandbox/resource policy before spawning on your machine.
+On your own computer, Desktop can start the local Gateway. If you send an agent to a folder, the Gateway needs access to it. When a task should run later, make sure the Gateway is still running at that time.
 
 ## Multiple gateways and other clients
 
-One desktop app can connect to any number of gateways.
-
-Separate gateways are useful when environments need different files, accounts, or credentials. For example, you can keep one gateway for local experiments, another near work repositories, and a third for testing skills or MCP servers.
-
-Switching gateways changes the execution environment. A thread on `Work` uses that gateway's provider keys and tools. A thread on `Home Server` uses the server's files, network, and services.
-
-The mobile app can connect to those same gateways, but it does not manage a local gateway process on the phone. Use desktop when you need local gateway installation/start/stop flows; use mobile when you need a remote client into an already running gateway.
-
-<Note>
-  When you connect to a remote gateway, tool work is owned by the remote gateway. The selected permission mode and sandbox/resource policy are enforced there, not by the desktop app process.
-</Note>
-
-## What you do in the app
-
-Most daily work happens in the gateway switcher, workspace selector, and thread timeline.
-
-The gateway switcher shows which environment you are using. Check it before sending a prompt that will use tools.
-
-The workspace selector at the top of the main thread sidebar shows the active workspace. Use it to create, switch, or rename workspaces. Switching workspaces reloads the thread tree and workspace-scoped configuration for the connected gateway.
-
-Threads are where conversations happen. The thread timeline shows messages, model output, tool calls, tool results, errors, retries, and final responses. When an agent changes something or a tool fails, the timeline is the first place to inspect.
-
-The composer permission mode controls how much Pioneer asks before tool actions in the next turn. Use **Supervised** for new or risky work, **Auto-accept edits** when file edits are expected, and **Full access** only when the gateway and workflow are trusted.
+Use the Gateway switcher to change which computer runs your work. Use the workspace selector to change which project or group you see on that Gateway. If the thread seems to have disappeared, switch back to the original Gateway and workspace. On a phone, use [Mobile](/mobile/overview) to connect to the same Gateway.
 
 ## Settings
 
-Settings are split between app-level preferences, gateway-owned configuration, and workspace-scoped configuration. Provider credentials, skills, MCP servers, and tasks belong to a workspace on the connected gateway. If you switch workspace or connect to another gateway, configure them there too.
+- **General** includes appearance and app preferences. **Open files** chooses an opener for links in the current workspace.
+- **Account** is where you see your profile and manage signed-in devices.
+- **Memory** contains the controls for saved facts and conversation recall when your account can manage them.
+- If you can manage Gateway settings, **General** also shows **Remote access**, **Voice Input**, **Send telemetry**, **Compaction model**, and **Model catalog**. The compaction model summarizes long conversation history. The catalog proxy controls how public model metadata is refreshed.
 
-This separation lets one desktop app control several Pioneer environments without mixing their state.
-
-Gateway-owned settings, such as memory and thread-context switches, are read from the connected gateway. If you switch to another gateway, the settings screen should reload that gateway's values. If you switch back, it should show the previous gateway's values again.
-
-Device-session credentials saved by the desktop app are stored in the desktop keystore instead of being shown back as ordinary settings. Use the account screen to inspect active sessions, sign out, or revoke another device.
-
-Remote access is also gateway-owned. The desktop settings screen can enable the gateway's remote-access tunnel, save its relay key, and show live tunnel status. See [Remote Access](/desktop/remote-access).
+Where available, **Prevent idle sleep** keeps the host awake while the Gateway is running. It can't keep an ordinary laptop awake when you close the lid. For regular scheduled work, use a host that stays awake and connected.
 
 ## Localization
 
-The desktop UI includes English, German, Spanish, French, Hindi, Japanese, Russian, and Chinese locales.
+Choose **App language** in **Settings > General**. The interface is available in English, German, Spanish, French, Hindi, Japanese, Russian, and Chinese. You can ask the model to write in another language in any thread. Choose **Color theme** in General to change the Desktop appearance.
 
-<Columns cols={2}>
-  <Card title="Workspace" icon="folder-open" href="/desktop/workspace">
-    Create, switch, and rename workspaces, and decide when to use gateways.
-  </Card>
-  <Card title="Threads" icon="messages" href="/desktop/threads">
-    Read timelines, tool events, and conversation history.
-  </Card>
-  <Card title="Remote Access" icon="tower-broadcast" href="/desktop/remote-access">
-    Expose a gateway through the relay and connect other clients to it.
-  </Card>
-  <Card title="Mobile App" icon="mobile-screen-button" href="/mobile/overview">
-    Connect iOS and Android clients to remote gateways.
-  </Card>
-  <Card title="Account and collaboration" icon="users" href="/desktop/account-and-collaboration">
-    Activate devices, manage members, and work with shared threads.
-  </Card>
-  <Card title="File viewer" icon="file-code" href="/desktop/file-viewer">
-    Open workspace files from message links and inspect their history.
-  </Card>
-</Columns>
+## Apps, tasks, and calls
+
+[Open an installed App](/apps/using), then select the App separately in the composer if you want the agent to use it. [Open a task's child conversation](/tasks/overview#tasks-and-ordinary-background-work) to see its work. Use the call control in an eligible thread to [call the people in it](/desktop/voice-and-calls#start-or-join-a-call).
 
 ## Further reading
 
-- [Client Architecture](/architecture/clients) explains how desktop, mobile, and shared client code fit together.
-- [Gateway Architecture](/architecture/gateway) explains what the desktop app controls through the connected gateway.
-- [Permission Modes](/getting-started/permissions) explains the user-facing permission choices in the composer.
-- [Account and collaboration](/desktop/account-and-collaboration) explains device sessions, invitations, members, replies, mentions, and message history.
-- [File viewer](/desktop/file-viewer) explains workspace file links and thread-scoped view grants.
-- [Protocol Layer](/architecture/protocol) explains the client/gateway contract used by desktop and other clients.
+- [Workspaces and folders](/desktop/workspace)
+- [Thread controls and timeline](/desktop/threads)
+- [Accounts and collaboration](/desktop/account-and-collaboration)

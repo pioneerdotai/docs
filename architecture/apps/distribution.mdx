@@ -1,0 +1,31 @@
+---
+title: "Publication and distribution"
+description: "Follow an App archive through PAS signatures, Registry storage and visibility, and Gateway admission."
+---
+
+An App publisher builds a release archive and uses Pioneer Application Services to publish it. Users fetch the release and install it into their workspace. The Registry owns catalog access and archive publication. Gateway owns installation effects, view and runtime admission, and user and agent access.
+
+## Sign and publish
+
+Start in `src/main.rs` and `src/api.rs` in the PAS repository, then follow `crates/registry/src/developer_http.rs` and `publication.rs` in the Registry. PAS signs with the selected developer's device key for an interactive publication. A CI key is scoped to an existing App. PAS hashes the compressed archive, includes the developer handle, digest and byte size in an Ed25519 signature, and sends a signed preflight. It uploads the same bytes after the Registry admits the attempt.
+
+The Registry stages the upload, validates the archive structure and artwork, and checks the signed digest and size. After checking that the developer owns the slug or can claim it, the Registry updates the current release in a database transaction. An archive and its selected artwork are stored by digest. Publication reconciles storage with the committed release and prunes superseded artifacts. Signature proofs can be fetched for an available release.
+
+## Download and install
+
+A public listing is included in catalog pagination. An unlisted release is available to someone with its slug or URL. Private Apps are absent from public lookups. Visibility is enforced during catalog and archive reads.
+
+A downloaded archive enters the Gateway's standard [installation workflow](/architecture/apps/installation). Gateway independently parses the manifest, verifies the complete package selection and expected fingerprint, and applies workspace authorization, component policy, and host capability restrictions. A signature accepted during publication does not give a package authority in a workspace.
+
+## Scope of verification
+
+When a distribution change reaches Gateway, check which boundary produced the value. The archive digest survives download. The preview fingerprint is scoped to the Gateway install operation. Binding both to the same field would couple two different verification paths.
+
+| Value | Used by | Scope |
+| --- | --- | --- |
+| `release.sha256` | PAS, Registry, and download clients | Exact compressed archive bytes |
+| `runtime.artifacts[architecture].sha256` | App loader | Canonical package member snapshot, including modes and file contents |
+| Preview fingerprint | Gateway package lifecycle | Package plan from a scoped upload, for confirming installation or update |
+| Installation revision | Gateway and clients | Current lifecycle state and package policy within one workspace |
+
+See [Registry API](/develop-apps/registry) for publication and download requests and [PAS CLI](/develop-apps/pas) for developer profiles and device or CI key workflows.

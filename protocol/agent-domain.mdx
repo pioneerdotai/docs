@@ -3,7 +3,7 @@ title: "Agent domain API"
 description: "Protocol contracts for explicit agent delegation routes and durable agent work attribution."
 ---
 
-Pioneer exposes agent work as typed protocol data. An agent execution has an identity, an actor reference, and an authorization context. When it delegates, the gateway creates an explicit route instead of copying the initiating principal's full access.
+Pioneer exposes agent work as typed protocol data. An agent execution has an identity, an actor reference, and an authorization context. The Gateway creates an explicit route for delegation. The route limits which actions the agent can take.
 
 See [Agent domain and delegation](/architecture/agent-domain) for the data model and admission rules.
 
@@ -49,7 +49,7 @@ Disclosure classes are explicit:
 }
 ```
 
-`resultReturn` is `none`, `summary_only`, or `full_result`. A route that allows authored text does not automatically allow a task result. Artifact disclosure refers to already authorized artifact handles, not arbitrary paths or raw files.
+`resultReturn` is `none`, `summary_only`, or `full_result`. A route that allows authored text does not automatically allow a task result. Artifact disclosure covers only handles for artifacts the caller already has permission to use. It excludes arbitrary paths and raw files.
 
 ## Validation
 
@@ -72,4 +72,4 @@ The task and turn APIs expose these fields alongside normal lifecycle state. Com
 - `/schemas/agent_delegation_route_revoke_params.json`
 - `/schemas/agent_presentation_snapshot.json`
 
-The create and revoke methods return the route projection directly, so they do not have separate response schema files. Action normalization uses `NormalizedAgentAction`; there is no standalone `agent_action.json` schema in the current generator.
+The create and revoke methods return the route projection directly, so they do not have separate response schema files. Action normalization uses `NormalizedAgentAction`. Use the generated action intent and action-specific schemas for wire values.

@@ -1,0 +1,68 @@
+---
+title: "Apps Architecture"
+description: "Trace an App from release publication and workspace installation to execution, open views, and agent turns."
+---
+
+A Pioneer App spans a package, a workspace installation, a backend execution, and the clients that open its views. Gateway owns workspace authorization, package transitions, and execution. Pioneer Application Services and Apps Registry handle publication and distribution.
+
+```mermaid
+flowchart LR
+  PAS["PAS CLI"] -->|"Signed archive"| Registry["Apps Registry"]
+  Registry -->|"Release download"| Client["Desktop or Mobile"]
+  Client -->|"Upload and lifecycle RPC"| Gateway["Gateway"]
+  Gateway -->|"Installation and component records"| DB["PostgreSQL"]
+  Gateway -->|"Package and data mounts"| Backend["App backend in Linux sandbox"]
+  Client <-->|"Leased view HTTP and WebSocket"| Gateway
+  Gateway -->|"Agent turn MCP call"| Backend
+  Backend -->|"Execution Host API"| Gateway
+```
+
+## Identities and lifetimes
+
+| Layer | Identity | Lifetime |
+| --- | --- | --- |
+| Registry listing | Developer account and App slug | Across published releases |
+| Release | Semantic version, archive SHA-256, and any Linux payload digests | Immutable bytes for the release |
+| Installation | App ID and workspace ID on a Gateway | Across updates and backend restarts |
+| Package revision | Installation ID and revision number | Changes as Gateway commits package and policy transitions |
+| Backend execution | Execution ID | One managed run. A restart can produce a new one without a package change. |
+| Open view | Opaque grant, bound to the session, App, workspace, and execution | Renewed while the view is open and revoked when it closes or loses authority |
+
+The App slug follows the package through distribution. Protocol requests and capability selection use the installation ID to identify the authorized workspace installation. The execution ID and view grant keep live traffic attached to the right revision and process.
+
+## Follow an App through the system
+
+<CardGroup cols={2}>
+  <Card title="Publication and distribution" href="/architecture/apps/distribution">
+    See how PAS, Registry, and installation each validate an artifact.
+  </Card>
+  <Card title="Package installation" href="/architecture/apps/installation">
+    Trace upload, preview, selected files, durable transitions, and updates.
+  </Card>
+  <Card title="App runtime" href="/architecture/apps/runtime">
+    See how Gateway chooses an image, starts a backend, mounts data, and unloads idle Apps.
+  </Card>
+  <Card title="App views" href="/architecture/apps/views">
+    Follow an installed or development view through native presentation, HTTP, and WebSockets.
+  </Card>
+  <Card title="App capabilities" href="/architecture/apps/capabilities">
+    Trace a skill or MCP tool from the package to an authorized agent turn.
+  </Card>
+  <Card title="Develop a Pioneer App" href="/apps/developing">
+    Build a first App with the SDK, add an agent tool, and publish its archive.
+  </Card>
+</CardGroup>
+
+## Code map
+
+| Area | Source |
+| --- | --- |
+| App manifest, path selection, architecture payloads | [`crates/apps`](https://github.com/pioneerdotai/pioneer/tree/main/crates/apps) |
+| Snapshot and native package components | [`crates/packages`](https://github.com/pioneerdotai/pioneer/tree/main/crates/packages) |
+| Durable package and native component transactions | [`crates/crud-packages`](https://github.com/pioneerdotai/pioneer/tree/main/crates/crud-packages) |
+| Admission, execution, Dev Apps, and storage | [`crates/gateway/src/message/apps`](https://github.com/pioneerdotai/pioneer/tree/main/crates/gateway/src/message/apps) |
+| Lifecycle and update coordination | [`crates/gateway/src/message/packages`](https://github.com/pioneerdotai/pioneer/tree/main/crates/gateway/src/message/packages) |
+| Client projections, shared lifecycle, and view plans | [`crates/client/src/apps.rs`](https://github.com/pioneerdotai/pioneer/blob/main/crates/client/src/apps.rs), [`crates/desktop-apps`](https://github.com/pioneerdotai/pioneer/tree/main/crates/desktop-apps), and Mobile's `src/routes/app-view.tsx` |
+| SDK and publication | [App SDK](https://github.com/pioneerdotai/pioneer-app-sdk-ts), [PAS](https://github.com/pioneerdotai/pas), and [Apps Registry API](/develop-apps/registry) |
+
+The [Apps API](/protocol/apps/lifecycle) maps the installation, view, development, and Host contracts to public methods and types.

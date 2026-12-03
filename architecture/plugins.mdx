@@ -1,0 +1,20 @@
+---
+title: "Agent Plugin architecture"
+description: "How Pioneer loads plugin packages, binds installed components and exposes them to authorized turns."
+---
+
+An Agent Plugin groups components such as skills and MCP servers. Gateway records which plugin installed each component and tracks its installation state so users can manage the components together. Turn admission resolves which of those installed capabilities an agent may use.
+
+## Load, plan, commit
+
+`crates/plugins` handles offline source and manifest discovery. `pioneer_plugins::load` produces a `LoadedPluginPlan` using the package snapshot helpers in `crates/packages`. The source loader understands the Agent Plugins manifest and imports supported Codex, Claude and Cursor package layouts. Loading reads and validates package content. Gateway makes the installation decision and owns side effects.
+
+Look in `crates/gateway/src/message/packages/package_plan.rs` for component planning and `packages/lifecycle.rs` for mutation. The update preview shows the planned differences against the current installation. `mutate_plugin_admitted` and `apply_plugin_components` are entry points for tracing the execution of the plan. Follow persisted ownership before changing removal, since skill and MCP uninstall handlers also need to preserve package ownership.
+
+## From installed component to turn
+
+A composer can select a plugin as a capability source. Gateway resolves the selected component revisions under the current workspace and actor policy. The installed skill still uses the [skill resolution](/architecture/skills#turn-resolution) path. An MCP tool still uses [MCP policy and materialization](/architecture/mcp#policy-and-tool-materialization). The installation identity gives those paths a way to connect a component to its package.
+
+For a loader change, inspect the fixtures in `crates/plugins`. For a lifecycle change, check `crates/gateway/src/message/plugin_c2_tests.rs` and `tests_plugin_source.rs`, including updates and refusals. For a capability change, trace turn admission and the workspace catalog refresh together. [Packages API](/protocol/packages)
+
+[Apps architecture](/architecture/packages) follows the App package lifecycle, managed backend, and view grants.

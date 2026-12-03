@@ -3,9 +3,9 @@ title: "Hook Runtime"
 description: "How Pioneer runs typed lifecycle hooks without turning the agent loop into a domain container."
 ---
 
-The hook runtime lets Pioneer run domain work around a turn without putting every domain rule inside the agent loop. It lives in `crates/hooks` and is wired by `crates/agent` and `crates/gateway`.
+`crates/agent` and `crates/gateway` use the hook runtime in `crates/hooks` to run domain code at specific points in a turn.
 
-The design goal is simple: the agent loop should know lifecycle phases and typed contributions. It should not need memory-specific, skills-specific, or future domain-specific branches for every side behavior.
+The agent loop dispatches lifecycle phases and applies typed contributions. Hook handlers own behavior specific to memory, skills, and other domains.
 
 ## Why hooks exist
 
@@ -18,13 +18,13 @@ Some work must happen around a turn but should not be part of the main model/too
 - run post-turn extraction or cleanup;
 - persist hook-run diagnostics for recovery and audit.
 
-Without hooks, this logic would accumulate as branches in the agent loop. Hooks keep these side behaviors explicit, typed, ordered, and observable.
+Hooks run these operations in order, with typed inputs and recorded outcomes, without adding a branch to the agent loop for each one.
 
 ## Core types
 
 | Type | Role |
 | --- | --- |
-| `HookPhase` | Stable lifecycle phase such as `turn.pre_policy`, `turn.pre_prompt_context`, `turn.post_preflight_prompt_context`, `turn.pre_tool_materialization`, `turn.pre_prompt_compile`, and `turn.post_turn`. |
+| `HookPhase` | Stable lifecycle phase such as `turn.pre_policy`, `turn.pre_prompt_context`, `turn.pre_tool_materialization`, `turn.pre_prompt_compile`, and `turn.post_turn`. |
 | `HookHandler` | A domain implementation subscribed to one or more phases. |
 | `HookSubscription` | Registration that binds a handler to a phase with priority, dependencies, execution policy, failure policy, and visibility. |
 | `HookHandlerRequest` | Typed input plus effective policy and prompt context sets for the phase. |
@@ -41,29 +41,39 @@ flowchart TD
   PrePolicy["turn.pre_policy"]
   PrePromptContext["turn.pre_prompt_context"]
   PreTools["turn.pre_tool_materialization"]
-  Preflight["turn preflight\ninternal provider JSON"]
-  PostPreflightContext["turn.post_preflight_prompt_context"]
   PrePromptCompile["turn.pre_prompt_compile"]
   ProviderLoop["provider/tool loop"]
-  PostTurn["turn.post_turn"]
-  Done["terminal turn event"]
+  Prepare["Prepare eligible post-turn effect"]
+  Commit["Commit terminal turn and settle effect eligibility"]
+  Gate{"Effect ready after commit?"}
+  Candidate{"Candidate accepted?"}
+  Run["Outbox worker runs captured turn.post_turn handler"]
+  Discard["Discard effect"]
+  NoEffect["No post-turn handler scheduled"]
 
   Start --> PrePolicy
   PrePolicy --> PrePromptContext
   PrePromptContext --> PreTools
-  PreTools --> Preflight
-  Preflight --> PostPreflightContext
-  PostPreflightContext --> PrePromptCompile
+  PreTools --> PrePromptCompile
   PrePromptCompile --> ProviderLoop
-  ProviderLoop --> PostTurn
-  PostTurn --> Done
+  ProviderLoop -->|Eligible post-turn work| Prepare
+  ProviderLoop -->|No effect to prepare| Commit
+  Prepare --> Commit
+  Commit --> Gate
+  Gate -->|No effect| NoEffect
+  Gate -->|Ready| Run
+  Gate -->|Waiting for candidate| Candidate
+  Candidate -->|Accepted| Run
+  Candidate -->|Rejected, superseded or cancelled| Discard
 ```
 
-The phase names are stable because they are also useful in diagnostics, hook-run persistence, and future operator tooling.
+Stable phase names identify hooks in diagnostics and stored run records. Future operator tools can use the same names.
+
+Additional phases include `turn.post_prompt_compile`, `runtime.turn_pre_context`, and `turn.pre_compaction`. The current enum and persisted names are defined in `crates/hooks/src/phase.rs`.
 
 ## Contributions
 
-Hooks communicate through typed contributions instead of raw JSON blobs.
+Hooks return typed contributions.
 
 | Contribution | Used for |
 | --- | --- |
@@ -93,11 +103,9 @@ Failure policy is separate. Best-effort hooks can fail without failing the turn;
 
 Subscriptions are sorted by priority and id, while explicit dependencies determine required ordering. A hook can require another subscription on the same phase to run first. The runtime detects missing dependencies, disabled dependencies, and cycles.
 
-Memory uses phase ordering for recall: deterministic memory runs at `turn.pre_prompt_context`, then active memory runs at `turn.post_preflight_prompt_context` after the internal preflight plan has been built. The active hook receives typed prompt context plus the preflight-owned active recall plan or fallback.
-
-Thread episodic context follows the same rule. The hook/runtime boundary carries typed prompt context and recall contributions; the agent loop should not know how memvid capsules, thread chunks, or artifact refs are searched. It only dispatches the phase and later consumes the compiled prompt context.
-
 ## Persistence and recovery
+
+Follow `crates/gateway/src/hook_run_store.rs` for persisted hook observations and the outbox in [Persistence](/architecture/persistence#native-terminal-effect-outbox) for deferred effects. A contributor changing post-turn hooks should check effect preparation, terminal commit and replay separately.
 
 Gateway hook-run persistence records lifecycle state for subscribed work:
 
@@ -114,32 +122,28 @@ Domain hooks should not invent their own retry tables for ordinary hook executio
 
 ## Durable post-turn execution
 
-The ordinary `FireAndRecord` and `Background` paths use the process-level background queue. They are useful when the work can follow the current invocation, but they are not the authority for a side effect that must survive a terminal commit or a process restart.
+The ordinary `FireAndRecord` and `Background` paths use the process-level background queue. Use the queue for work that can follow the current invocation. Side effects that must survive a terminal commit or process restart need durable storage.
 
 Durable post-turn work uses an immutable subscription snapshot and an invocation-owned queue. `run_phase_with_snapshot` runs the phase with the subscriptions captured by the originating turn. `run_phase_to_completion` and `run_phase_with_snapshot_to_completion` also drain every background run created by that invocation before returning, including work queued before a later required hook fails. Concurrent invocations cannot drain or acknowledge one another's work.
 
-The agent serializes the durable post-turn request and runtime snapshot into the native terminal-effect outbox. The worker resolves the handler at the execution boundary, then checks its version, input contract, supported phase, declared capabilities, and `idempotent_side_effect` capability. A successful persisted hook run is the idempotency fence for an at-least-once retry. If a required subscription or handler has disappeared or no longer matches the snapshot, recovery fails closed instead of silently running different code.
+The agent prepares the durable request and runtime snapshot before terminalization. The canonical terminal commit settles whether the outbox effect can run or must wait for an accepted task result. The worker resolves the handler at the execution boundary, then checks its version, input contract, supported phase, declared capabilities, and `idempotent_side_effect` capability. A successful persisted hook run is the idempotency fence for an at-least-once retry. If a required subscription or handler has disappeared or no longer matches the snapshot, recovery fails closed instead of silently running different code.
 
 This path keeps post-turn hooks out of the canonical terminal acknowledgement. The outbox worker applies its own deadline and retry policy, while the resilience worker and post-commit kick provide progress after normal operation and restart.
 
 ## Memory as a hooked domain
 
-Agent memory is the first heavy domain built on this runtime:
+`MemoryHookPackage::definitions` in `crates/memory/src/hooks/package.rs` registers these subscriptions:
 
-- `MemoryPolicyClassifierHook` runs at `turn.pre_policy`.
-- `MemoryDeterministicRecallHook` runs at `turn.pre_prompt_context`.
-- `ActiveMemoryRecallHook` runs at `turn.post_preflight_prompt_context`.
-- `MemoryToolBundleHook` runs at `turn.pre_tool_materialization`.
-- `MemoryPromptContractHook` runs at `turn.pre_prompt_compile`.
-- `MemoryPostTurnExtractorHook` runs at `turn.post_turn`.
+| Phase | Handler and contribution |
+| --- | --- |
+| `turn.pre_policy` | `MemoryPolicyHook` resolves the turn's memory policy and stores the context the tool materializer uses. |
+| `turn.pre_tool_materialization` | `MemoryToolBundleHook` contributes the memory tool bundle when configured. |
+| `turn.pre_prompt_compile` | `MemoryPromptContractHook` renders the memory usage contract. |
+| `turn.post_turn` | `MemoryPostTurnExtractorHook` is registered when extraction is enabled. Eligible turns run it through the durable outbox. |
 
-The result is that memory can recall context, expose tools, render prompt policy, and extract durable facts without adding memory-specific extraction branches to the agent loop.
-
-Thread context and artifact continuity build on the same pattern. A domain can enrich prompt context with recalled snippets or artifact references, while the prompt compiler and tool materialization layer decide what the model sees. The loop does not need a special "if this old message had a photo" branch.
+Saved-fact retrieval uses explicit reads through the memory tools or API. Conversation recall uses the separate [thread episodic index](/architecture/thread-episodic-context).
 
 ## Adding a hook
-
-When adding a hook:
 
 1. Define typed input/output using existing hook request and contribution types where possible.
 2. Give the handler a stable id and kind.

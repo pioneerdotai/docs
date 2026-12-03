@@ -1,0 +1,20 @@
+---
+title: "Install an App"
+description: "Choose an App package, review what it adds, and install it in your workspace."
+icon: "download"
+---
+
+Use the publisher's release link to download the archive. Save it somewhere you can find in the file picker, such as **Downloads**. For a Registry listing or App slug, you can also use [Download and verify an archive](/develop-apps/registry#download-and-verify-an-archive). You need permission to manage capabilities in the destination workspace.
+
+## Install from a package
+
+1. Select the Gateway and workspace that should own the installation.
+2. On Desktop open **Apps** in the bottom bar and choose **Install**. Select the downloaded `.tar.gz` or `.tgz`, or a prepared App source folder if the publisher supplied one. On Mobile open **Settings > Apps** and choose **Add plugin archive…**, the file picker shared by Apps and Plugins. Select the `.tar.gz` or `.tgz` from **Downloads** or **Files**. Use a gzip-compressed tar archive even if the Mobile picker also lists ZIP files.
+3. Review the package preview. It shows what you're about to add, including any skills or connected tools, and may explain problems that would prevent installation.
+4. Choose **Install** from the preview. When it finishes, open the App details. Complete sign-in for any component that requires it, then [open the App or use it from a conversation](/apps/using).
+
+If the install action is missing, check your role in the current workspace. If upload or preview failed, refresh the list, read the diagnostic, and check the archive and Gateway before retrying.
+
+## Pick the Gateway host
+
+An App that runs its own program on the Gateway needs a package compatible with that computer. For managed Apps, Apple Silicon Macs use ARM64 packages. Linux and Windows hosts use the package for their processor. Intel Macs need a supported remote Gateway for managed App execution. Check the publisher's supported platforms when the package preview reports that no compatible runtime is available.

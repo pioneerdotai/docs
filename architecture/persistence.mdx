@@ -1,19 +1,19 @@
 ---
 title: "Persistence Layer"
-description: "SQLite, SeaORM entities, CRUD repositories, projectors, events, runtime recovery tables, and secret storage boundaries."
+description: "How PostgreSQL repositories, projectors, work signals and recovery records preserve Gateway state."
 ---
 
-Pioneer persists normal gateway state in `gateway.db` through SeaORM. Secret values are stored separately in `keystore.db`. The persistence layer is split into entity definitions, migrations, SQLite helpers, the `CrudStore` repository/projector facade, and a keystore boundary used by gateway and desktop secret flows.
+Gateway application state lives in PostgreSQL through SeaORM. The persistence layer includes a scoped database runtime, migrations, entity definitions, and the `CrudStore` repository and projector facade. The Gateway stores raw secret values in `keystore.db` under the runtime home.
 
-Persistence is part of the runtime contract. The gateway uses it to show active turns, recover interrupted work, record each turn's prompt and security state, track MCP catalogs, reconcile tasks, and restore client state after reconnect.
+Gateway persists threads, timeline and tool output, tasks, app and plugin lifecycle state, runtime recovery obligations, and prompt and compaction metadata.
 
 <Tip>
   Read [Gateway](/architecture/gateway) first if you want to understand who calls the persistence layer. Read [Agent Loop](/architecture/agent-loop) and [Tasks And Subagents](/architecture/tasks) if you want to understand the main event producers.
 </Tip>
 
-## Why this layer exists
+## Durable execution state
 
-Pioneer has many pieces of state that change while work is running. A table that stored only the final answer would not be enough. The UI needs timeline items as they start and complete; recovery needs retained LLM context; task scheduling needs queued and retryable runs; MCP needs catalog snapshots; and skills need audit records and dependency snapshots.
+Pioneer stores intermediate state throughout a run. The UI reads timeline items as they start and complete. Recovery needs retained LLM context, and the task scheduler needs queued and retryable runs. MCP relies on catalog snapshots. Skills use audit records and dependency snapshots.
 
 The persistence layer gives these flows a consistent place to append durable events, project read models, and repair deterministic state after restart.
 
@@ -21,22 +21,25 @@ The persistence layer gives these flows a consistent place to append durable eve
 
 | Crate | Role |
 |---|---|
-| `crates/entity` | SeaORM entity modules for every table. |
-| `crates/migration` | Schema migrations. |
-| `crates/sqlite` | SQLite-specific write coordination and helpers. |
-| `crates/crud` | Repository methods, typed records, turn projector, task projector, and materialization helpers. |
-| `crates/memory` | Service-owned memory write, recall, candidate policy, memvid backend coordination, and repair diagnostics. |
-| `crates/keystore` | `db-keystore` facade, stable secret ids, metadata, permission hardening, and test memory store. |
+| `crates/postgres` | Bundled PostgreSQL runtime, initialization, roles, migrations, tuning, and process ownership. |
+| `crates/postgres-pools` | Scoped database handles, PostgreSQL reader and writer pools, statement routing, and admission queues. |
+| `crates/migration` and `crates/entity` | Standalone migrations and SeaORM entities. Migrations define the schema independently of the generated entities. |
+| `crates/crud` and the `crud-*` crates | `CrudStore`, domain repositories, projections, execution and task event handling, and database work signals. |
+| `crates/keystore` | Independent SQLite store for secret values. |
 
-Business logic should not call SeaORM entities directly from the gateway. The normal boundary is `CrudStore`.
+## PostgreSQL and CrudStore
 
-That boundary keeps schema details from leaking upward. If a handler wants thread history, it asks `CrudStore` for thread history; it should not know which joins or tables produce that view.
+Gateway uses independent reader and writer pools. The reader runs with read-only sessions and transactions. The bundled instance also provisions a restricted reader role. Writes, locking reads, write transactions, and mutating `RETURNING` statements use the writer. Shared invariants across writers use PostgreSQL transactions and row locks.
 
-## CrudStore
+Application code uses the scoped database handle through `CrudStore` and its domain repositories. Select the scheduling class at the operation boundary and pass it through shared helpers. Interactive covers work awaited by the client, including history preparation on Send. Maintenance covers post-turn compaction, reconciliation, indexing, backfills, and other background work. Critical writes are reserved for narrow control-plane and correctness transitions. A scope can combine maintenance reads with critical writes.
 
-`CrudStore` holds a `DatabaseConnection`, `TurnProjector`, `TaskProjector`, and `SqliteWriteCoordinator`. It exposes typed methods for threads, turns, items, skills, MCP, tasks, recovery jobs, native terminal effects, artifacts, artifact external refs, prompt manifests, and retained LLM context.
+Keep queries and transactions short. Release database capacity before filesystem access, serialization, model calls, notification delivery, and backoff. Batch non-atomic background changes into bounded, restart-safe quanta. Pass the same transaction to repositories that participate in an atomic domain transition.
 
-The write coordinator is important because the gateway is async and can have concurrent request handlers, background workers, MCP runtime tasks, and task scheduler work touching SQLite.
+## Service startup and background work
+
+A packaged Gateway starts a private PostgreSQL instance under the runtime home, or uses the configured external PostgreSQL endpoint. Startup validates database access and runs migrations. See [Configuration](/configuration/overview#database-settings) for server setup.
+
+Background owners make an initial pass, then wait on a relevant durable-state change or deadline. `WorkSignal` subscriptions tell each consumer to rediscover work after a commit. Database claims, leases, and compare-and-set transitions determine eligibility and ownership. Each pass acknowledges invalidation before discovery, continues through full batches, and releases connections or transactions between quanta. When a write may commit after cancellation, the signal owner still needs to observe its settlement. Search `WorkSignal` in `crates/postgres-pools/src/work_signal.rs` and the owning domain in `crates/crud-signals` before changing the wakeup path. Startup and shutdown retain explicit reconciliation paths.
 
 ## Turn persistence
 
@@ -72,7 +75,7 @@ Native context compaction freezes the conversation and imported inputs used to b
 
 The outbox supports `post_turn_hook` and `attached_task_cleanup`. Its state machine is `prepared`, `waiting_acceptance`, `ready`, `running`, `retry_wait`, `succeeded`, `unresolved`, `discarded`, or `superseded`. A prepared row cannot run before the terminalization transaction activates it. An accepted-task-result gate is activated only after the candidate projection reaches `accepted`; rejected, superseded, or cancelled candidates discard the waiting effect.
 
-The repository enforces a maximum of two effects per turn, a 256 KiB payload, a 128 KiB handler checkpoint, and 20 attempts. Claims use an expiring token so a worker that stops mid-execution does not keep ownership forever. The resilience worker retries due rows and purges only resolved rows. The gateway retains resolved rows for 30 days, runs the purge daily in batches of 256, and retries retention maintenance hourly after a transient storage failure. A migration rollback refuses to remove the table while unresolved obligations remain.
+The repository enforces a maximum of two effects per turn, a 256 KiB payload, a 128 KiB handler checkpoint, and 20 attempts. Each claim has an expiring token so another worker can take over if the first stops mid-execution. The resilience worker retries due rows and purges only resolved rows. The gateway retains resolved rows for 30 days, runs the purge daily in batches of 256, and retries retention maintenance hourly after a transient storage failure. A migration rollback refuses to remove the table while unresolved obligations remain.
 
 ## Important tables by domain
 
@@ -87,36 +90,26 @@ The repository enforces a maximum of two effects per turn, a 256 KiB payload, a 
 | MCP | server installations, catalog snapshots, audit events, turn MCP bindings |
 | Tasks | tasks, triggers, runs, events, dependencies, agent specs, deliveries, write locks |
 | CLI runtime | native thread bindings, active turn bindings, runtime ids, native ids, input mapping, and recovery status |
-| Agent memory | memory records, memory candidates, policy decisions, tombstones, provenance, repair diagnostics, memvid capsule refs |
-| Thread episodic context | indexed conversation chunks, capsule segments, index jobs, exclusions, recall events, and thread directory metadata |
+| Agent memory | memory records, memory candidates, policy decisions, tombstones, provenance, repair diagnostics, and versioned payloads |
+| Thread episodic context | indexed conversation chunks, search and vector projections, index jobs, exclusions, recall events, and thread directory metadata |
 | Recovery | recovery jobs and provider failure metadata |
 | Native terminal effects | prepared and activated side effects, immutable payload identity, claim leases, retries, handler checkpoints, and resolved retention state |
+
+## Retained tool payloads
+
+Gateway can store large execution payloads separately from display projections. Timeline pages carry bounded summaries and identities. The retained result reader uses an authenticated cursor bound to the source version and cannot reconstruct bytes omitted by upstream retention. Release or compaction of retained data follows the dependency and recovery rules of the owning subsystem.
 
 ## Read-model repair
 
 The gateway can detect and repair deterministic read-model invariant violations on startup. Examples include terminal tool payloads still marked in progress, terminal turns with running attempts, or terminal task/run rows missing completion timestamps.
 
-This repair path is not a substitute for correct projectors. It exists because a gateway can stop between durable event append and all downstream cleanup, especially while the project is evolving.
+Start with the durable transition in the owning CRUD domain, then follow the startup and recovery code in `crates/gateway/src/resilience/recovery.rs`. Determine whether the derived state can be rebuilt from durable facts and which committed change must wake the relevant owner. See the repository rules in `AGENTS.md` and `crates/crud/AGENTS.md` before changing a transaction or work signal.
 
 ## Secret storage boundary
 
-`gateway.db` and `keystore.db` have different responsibilities.
+PostgreSQL holds application state, redacted configuration, and secret references. `keystore.db` stores provider keys, MCP secrets, proxy credentials, remote-access credentials, and internal authentication material. Desktop persists its refresh envelope in the local runtime-home SQLite keystore. Mobile persists its refresh envelope in Expo SecureStore. Access tokens are live session state. Microsandbox maintains an independent SQLite registry for local Dev Apps. See [Secret Storage](/architecture/secrets) for access and permission behavior.
 
-`gateway.db` stores domain state: threads, turns, tasks, skills, provider attachment metadata, MCP installations, MCP catalog snapshots, audit records, and secret refs.
-
-`keystore.db` stores raw secret values: workspace-scoped provider API keys, MCP env/header secret values, provider and CLI runtime proxy credentials, remote-access credentials, and gateway-internal auth material. It is created in the runtime home next to `gateway.db` for gateway use. The desktop app stores its device-session credentials in the platform keystore and keeps only credential references in its gateway registry.
-
-Current keystore storage is unencrypted. Pioneer hardens runtime directory and SQLite file permissions, but any OS user or process that can read the runtime home can read the keystore file. See [Secret Storage](/architecture/secrets) for operational details.
-
-## Persistence guidelines
-
-Add new user-visible state through protocol types first, then storage records, then projector/repository methods. For evented flows, persist the event and project the read model in one coordinated path. For runtime-only state, prefer explicit cleanup and recovery behavior over hidden global maps.
-
-Do not store raw secrets in ordinary domain tables or `gateway-settings.toml`. Workspace provider keys, MCP secrets, desktop gateway bearer tokens, and JWT signing material belong in the keystore. Database records should contain redacted config or secret refs.
-
-Memory has an additional persistence rule: `gateway.db` is the control plane and remains authoritative even when the memvid capsule backend returns stale payloads. Memory records, statuses, scopes, candidates, tombstones, and policy decisions must be checked by `MemoryService` before a search hit becomes visible.
-
-Thread episodic context follows a related but separate rule. The database tracks which conversation chunks are indexable, indexed, excluded, deleted, or due for retry, while memvid stores the searchable payload. A recall hit is useful only after the gateway checks the indexed chunk state, workspace/thread scope, status, and prompt budget.
+Durable memory records, versioned payloads, and search share PostgreSQL. Thread episodic search uses a separate conversation projection in PostgreSQL with an optional pgvector projection. Both paths apply scope and visibility checks before returning results.
 
 ## Related pages
 
@@ -124,6 +117,6 @@ Thread episodic context follows a related but separate rule. The database tracks
 - [Gateway](/architecture/gateway) explains request handling and durable event persistence.
 - [Artifact Store](/architecture/artifacts) explains workspace-scoped file storage, bindings, previews, and provider attachment reuse.
 - [Prompt And Context](/architecture/prompt) explains prompt manifests and retained LLM context.
-- [Memory Architecture](/architecture/memory) explains memory records, candidates, tombstones, and memvid capsule storage.
+- [Memory Architecture](/architecture/memory) explains memory records, candidates, tombstones, and PostgreSQL search.
 - [Thread Episodic Context](/architecture/thread-episodic-context) explains indexed conversation chunks and recall events.
 - [CLI Runtime Architecture](/architecture/cli-runtime), [MCP Architecture](/architecture/mcp), [Skills Architecture](/architecture/skills), and [Tasks And Subagents](/architecture/tasks) describe the domain-specific records stored here.

@@ -1,121 +1,73 @@
 ---
-title: "Connecting MCP Servers"
-description: "Add stdio and HTTP MCP servers to a Pioneer gateway."
+title: "Add and Sign In to an MCP Server"
+description: "Install a connection that Pioneer can use to reach outside tools and information."
 icon: "link"
 ---
 
-Add MCP servers from the desktop app while connected to the gateway that should own the integration.
-
-Pioneer connects to servers that implement [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro). Those servers can expose tools, resources, prompts, and workflows to the gateway.
-
-Before you add one, decide where it belongs. A work MCP server should usually live on the work gateway. A personal helper should live on the home or local gateway. An unfamiliar server should be tested in a sandbox first.
+Get the server's setup instructions or a connection configuration from its publisher or your administrator. Use the account you want Pioneer to access. If you're adding an integration to a shared workspace, ask its administrator for install access.
 
 ## Install from the desktop app
 
-In the desktop app, connect to the gateway where the MCP server should run. Click the MCP icon in the bottom bar, click **Install**, paste the MCP JSON config into the config field, and submit it.
+1. Select the destination Gateway and workspace.
+2. Open **MCP** from the Desktop bottom bar and choose **Install**.
+3. Paste the supplied configuration into **Config JSON**. Check the server name and address or command before you install.
+4. Open the installed server's details and check whether it becomes ready or asks you to sign in.
 
-Pioneer reads the JSON, validates each server under `mcpServers`, stores secret values in the gateway secret store, saves redacted server settings, and starts or connects to enabled servers.
-
-## Stdio servers
-
-Use stdio when Pioneer should launch the MCP server as a local child process.
-
-For stdio, the command in the JSON must already be available on the gateway host. For a remote gateway, install that command on the remote machine, not on your laptop.
-
-Paste a config with a top-level `mcpServers` object:
-
-```json
-{
-  "mcpServers": {
-    "resend": {
-      "command": "npx",
-      "args": ["-y", "resend-mcp"],
-      "env": {
-        "RESEND_API_KEY": "re_xxxxxxxxx"
-      }
-    }
-  }
-}
-```
-
-The server name, such as `resend`, must use letters, numbers, `_`, or `-`. Use `command` for the executable, `args` for command arguments, and `env` for environment variables passed to that server. You can also set `cwd` when the command must start from a specific directory.
+The settings come from the server instructions. A connection to an already running service uses a URL. A local integration that Pioneer starts uses a command.
 
 ## HTTP servers
 
-Use HTTP when the MCP server is already running as a service.
-
-Start the service outside Pioneer, confirm the gateway can reach its URL, then install it from the MCP screen with a JSON config like this:
+For an already running service, use its MCP endpoint. An administrator may give you JSON like this:
 
 ```json
 {
   "mcpServers": {
-    "resend": {
-      "url": "https://example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer re_xxxxxxxxx"
-      }
+    "team-library": {
+      "url": "https://example.com/mcp"
     }
   }
 }
 ```
 
-Use `url` for the MCP HTTP endpoint and `headers` for authentication or routing headers. The URL must use `http` or `https`. If the gateway is remote, test connectivity from the remote host.
+Replace the example URL with the real MCP address you were given. If the service uses a key, follow its instructions for the appropriate header. The Gateway must be able to reach that address.
 
 ### OAuth servers
 
-Some HTTP MCP servers start an OAuth sign-in when Pioneer connects. Install the server from the desktop app, then approve access in the browser when prompted. The app receives the redirect and passes the result to the gateway, so this also works when the gateway is remote. Pioneer stores the resulting tokens on the gateway; you do not need to paste them into `headers`.
+If the details say **Auth required** and offer sign-in, choose that action. In the browser, choose the intended service account and review the access before approving it. Return to Pioneer and check the connection status. If access expires, open the same details to sign in again.
 
-If the server later needs authorization again, open its details and sign in again. Disconnecting removes the stored authorization for that installation.
+If the browser fails to open, choose **Open sign-in page** if available. If the callback port is unavailable, close the app using that port, choose **Cancel** for the pending flow, then try **Sign in** again.
+
+To switch an authorized account, choose **Disconnect account**, then **Sign in** and pick the intended account. If Pioneer offers **Clear sign-in**, use it to clear a stale or incomplete sign-in when the flow is no longer active. Some package components expose the sign-in action in the App or Plugin's own details.
+
+## Stdio servers
+
+A stdio server is a program the Gateway starts. Use the command and arguments from a publisher you trust. The program and any dependencies need to be on the Gateway host. For a remote Gateway, ask its operator to set them up there. A file path or a command installed only on your laptop won't work from another computer.
 
 ## Common config fields
 
-Every server config lives under `mcpServers` and uses the object key as the server name.
-
-| Field | Use |
+| Field | When you need it |
 | --- | --- |
-| `command` | Stdio server executable. Mutually exclusive with `url`. |
-| `args` | Optional stdio command arguments. |
-| `cwd` | Optional working directory for a stdio server. |
-| `env` | Optional environment variables for a stdio server. |
-| `url` | HTTP MCP endpoint. Mutually exclusive with `command`. |
-| `headers` | Optional HTTP headers for an HTTP server. |
-| `enabled` | Enables the server when `true`. |
-| `disabled` | Disables the server when `true`. Do not set both `enabled` and `disabled`. |
-| `allow_implicit_invocation` | Allows agents to consider the server automatically when `true`. New installs default to `false`; keep it `false` for explicit-only use. |
-| `required` | Marks the server as required for the configured scope. |
-| `startup_timeout_sec` | Optional startup timeout. |
-| `tool_timeout_sec` | Optional timeout for MCP tool calls. |
+| `mcpServers` | Groups one or more named server configurations for installation. |
+| `url`, `headers` | Use for a running HTTP service. Add headers only if required. |
+| `command`, `args`, `cwd`, `env` | Use for a server the Gateway starts. The last three fields are optional. |
+| `enabled` or `disabled` | Set initial enablement when the configuration calls for it. Use one of these fields. |
+| `allow_implicit_invocation` | Lets Pioneer consider the connection automatically when permitted. |
+| `required`, `startup_timeout_sec`, `tool_timeout_sec` | Optional operator settings for required connections or specific startup and action limits. |
+
+Use a URL or a command for each server entry. If the form reports a validation error, check the named entry and use the exact setup provided for the service.
 
 ## Secrets
 
-Do not paste MCP secrets into chat prompts. Put API keys, tokens, and other credentials in the MCP JSON `env` or `headers` fields, or in the gateway environment when your server reads credentials from there.
-
-Pioneer stores secret values from `env`, `headers`, tokens, and authorization fields in the gateway secret store. Diagnostics, source references, and list/detail responses use redacted data instead of raw values.
-
-When you update or uninstall an MCP server, Pioneer cleans up stale MCP secret references after the server settings are updated. If you need to inspect or clean orphaned MCP secrets explicitly, use `pioneer secrets status` and `pioneer secrets garbage-collection`.
+Put keys or tokens in the configuration fields your integration expects, such as `headers` or `env`. Keep them out of messages. If the service uses browser sign-in, follow that flow instead of copying a browser token into the configuration.
 
 ## Health and first test
 
-After saving a server, Pioneer should discover its tools, resources, templates, and prompts. If it fails, the most common causes are a missing command, invalid environment variable, auth failure, unreachable HTTP endpoint, or a server that starts but advertises no tools.
-
-Review the discovered tools before enabling implicit invocation. Keep new MCP servers not implicit until you understand what their tools can read, write, or call.
-
-Use a read-only first prompt:
-
-```text
-List the MCP tools available in this workspace and explain what each one can do. Do not call them yet.
-```
-
-Then call one low-risk tool and inspect the timeline.
+Open the details and read **Health** and **Tools**. If the server requires sign-in or reports a missing command, fix that before testing. Choose a tool that only reads information and try it with an item whose answer you can check.
 
 ## Use in a thread
 
-To use an explicit-only MCP capability, open a thread, click the composer add button, and choose **Add MCP**. Select either the whole server or specific tools. Selecting the server exposes that server's allowed tools for the turn; selecting tools exposes only those raw MCP tools.
-
-The selection appears as attachment chips in the composer and in the sent user message. It is sent as turn capability metadata, not as ordinary message text.
+In an **Agent** thread, choose **Add MCP** in the composer's add menu, then select the server or one eligible tool. Confirm it appears in the composer. Say what to read or do and check the tool result in the conversation.
 
 ## Further reading
 
-- [MCP Architecture](/architecture/mcp) explains config parsing, runtime state, catalog refresh, and policy.
-- [Secret Storage](/architecture/secrets) explains how MCP secrets are redacted and referenced.
-- [Agent Loop](/architecture/agent-loop) explains how explicit MCP selections are materialized for one turn.
+[Inspect and troubleshoot an MCP connection](/mcp/catalog).

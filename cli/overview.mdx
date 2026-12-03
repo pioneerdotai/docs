@@ -4,7 +4,7 @@ description: "Use the pioneer CLI to install, start, stop, inspect, update, and 
 icon: "terminal"
 ---
 
-The `pioneer` CLI manages the gateway service and provides maintenance commands for its secrets and runtime state.
+Use these terminal commands if you operate the Gateway or are helping someone troubleshoot it. For the first Desktop setup, use [Installation](/getting-started/installation) and [Quick Start](/getting-started/quickstart). The `pioneer` CLI manages the Gateway service and provides maintenance commands.
 
 Use it to:
 
@@ -12,11 +12,12 @@ Use it to:
 - check gateway health
 - start or stop the service
 - update gateway binaries
-- create a device activation code for a client
+- create a device activation code for the Gateway Superuser
 - check keystore status and permissions
 - clean orphan MCP secret values
 - scan task runtime invariants in a gateway database
-- debug a desktop connection problem
+- inspect running Gateway or desktop diagnostic targets
+- register and list local Dev Apps
 
 ## Common commands
 
@@ -28,10 +29,14 @@ pioneer update
 pioneer device create
 pioneer secrets status
 pioneer secrets garbage-collection --dry-run
-pioneer task-invariants --db ~/.pioneer/gateway.db
+pioneer task-invariants
+pioneer diagnostics list
+pioneer dev app list
 pioneer version
 pioneer help
 ```
+
+Use [the CLI activation command](/cli/commands#pioneer-device-create) only for the Gateway Superuser. For another person's account or a member's additional device, see [Accounts and Collaboration](/desktop/account-and-collaboration).
 
 ## JSON output
 
@@ -43,7 +48,7 @@ pioneer start --json
 pioneer device create --json
 pioneer secrets status --json
 pioneer secrets garbage-collection --json
-pioneer task-invariants --db ~/.pioneer/gateway.db --json
+pioneer task-invariants --json
 pioneer version --json
 ```
 
@@ -77,7 +82,7 @@ Development uses separate config, service name, runtime home, install paths, and
 
 `pioneer stop` stops and unregisters the service.
 
-The service runs as the current OS user.
+The service runs under the account that registers it.
 
 | Platform | Service mode | Notes |
 | --- | --- | --- |
@@ -86,7 +91,7 @@ The service runs as the current OS user.
 | Windows | current-user Scheduled Task | Starts at user logon. It is not a boot-time Windows Service. |
 
 <Warning>
-  Tool runs execute as the user account running the gateway service.
+  Tools run under the gateway service account.
 </Warning>
 
 ## Related

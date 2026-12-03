@@ -1,0 +1,27 @@
+---
+title: "Thread directory and activity"
+description: "How the Gateway and shared client build the workspace thread list, activity sections, and repairable navigation state."
+---
+
+Opening a thread crosses two read boundaries. The directory supplies enough information to choose a thread. The opened thread has its own coordinator and timeline subscription. A summary can appear in the sidebar while the conversation is still loading.
+
+## From workspace to thread
+
+The client owns a workspace directory publication in `crates/client/src/workspaces/directory.rs`. It keeps canonical workspace data, thread coordinators, and synthesized sidebar sections. Workspace and authorization changes invalidate the scopes that produced those objects. A canonical load starts with `refresh_workspace_tree_with_transport` and the Gateway `thread_tree` handler in `message/thread_handlers.rs`. The client checks the connection and directory request generations before applying its response. Desktop binds a publication in `crates/desktop-workspaces/src/binding.rs` and delegates row rendering and selection to `tree_view.rs`.
+
+A folder or canonical tree row has a place in the directory. An activity row offers another view of the same thread. A thread can be reachable from an activity row before its canonical row has loaded. Opening it should populate its thread coordinator without treating that partial metadata as an authoritative replacement for the directory.
+
+## How activity reaches the sidebar
+
+1. Gateway reads authorized directory and activity information. The `m20261201_000015_thread_activity_sections` migration adds the activity timestamp and workspace window setting. Its PostgreSQL triggers keep activity updates in the same commit as the underlying writes.
+2. The scoped workspace push owner in `crates/gateway/src/message/scoped_push.rs` sends the section window, bounded bootstrap pages, and then changes keyed by thread. A bootstrap ends explicitly. A full page can require another page even if none of its scanned candidates were eligible.
+3. `observe_workspace_push` in the shared client's `workspaces/push.rs` validates scope and revision. It accumulates section data before publishing a completed snapshot. Incoming deltas and the local expiry deadline trigger re-projection.
+4. `ThreadSectionState::project` derives **Need Attention** from unread count and **Working** from running tasks. A thread can appear in both. **Recent** contains threads with activity inside the window that qualify for neither. Sorting uses activity time and then thread ID.
+
+## Repair and reconnect
+
+Treat workspace push revisions, canonical directory loading, and timeline synchronization as separate. Reconnect or a malformed or out-of-sequence update can require repair of the workspace subscription. A bounded or partial response must preserve the identity of the page or scope it belongs to. Opening a conversation during repair still goes through its own scoped reads. Once a workspace has a negotiated push revision, `apply_directory_read_locked` can confirm the read cursor while leaving the unread count with the push publisher. Late directory reads can populate their own workspace without changing the user’s selected workspace.
+
+If a sidebar row has the wrong title, inspect the canonical summary and section title updates before changing the GPUI row. If a valid row opens the wrong conversation, follow the row key through `tree_view.rs` and check its actual thread identity. Multiple row keys can legitimately refer to one thread. Use the existing `section_budget_tests` in Gateway scoped push, the tests in client `workspaces/push.rs` and `thread_sections.rs`, and the Desktop tree view tests to cover bootstrap, expiry and selection.
+
+[Client architecture](/architecture/clients) · [Workspace API](/protocol/workspace) · [Threads API](/protocol/threads)

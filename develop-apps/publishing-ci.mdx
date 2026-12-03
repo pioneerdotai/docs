@@ -1,0 +1,134 @@
+---
+title: "Publish from CI"
+description: "Pass a verified artifact to PAS without rebuilding it, and keep the App signing key scoped to release jobs."
+---
+
+Give the publishing job the same archive you installed and verified. A tag identifies source code. The SHA-256 identifies the compressed bytes you tested. Keep both in your release record.
+
+<span id="create-and-store-the-signing-key" />
+
+## Issue a signing key
+
+Publish the first release interactively with [PAS](/develop-apps/publishing). Run `pas`, open **Manage my apps**, select your App, and choose **Create CI signing key**. PAS prints an Ed25519 seed as 64 hex characters and the public key for revocation. Copy the seed to the release environment's secret `PAS_SIGNING_KEY` from a private terminal. Store the public key separately. The key can publish only the selected App on that Registry.
+
+Set release variables `PAS_DEVELOPER` to the owning handle without `@`, and `PIONEER_APPS_REGISTRY_URL` to the Registry base, including any path prefix. `pas publish <archive>` reads these variables and the secret from its environment. A device profile, device token, and recovery phrase are unnecessary.
+
+## Keep the verified archive
+
+For a project with the layout from [Todo](/develop-apps/first-app), prepare the artifact in a build job. Run the commands in [Stage the Todo release](/develop-apps/packaging#stage-the-todo-release) once for the candidate. Append these steps to the same build job. Set retention to cover verification and any publication retries.
+
+```yaml
+- name: Package the candidate
+  id: package
+  shell: bash
+  run: |
+    set -euo pipefail
+    archive=dist/todo-next-0.1.0.tar.gz
+    test -f "$archive"
+    sha256sum "$archive"
+    printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+
+- name: Store the candidate
+  uses: actions/upload-artifact@v4
+  with:
+    name: pioneer-app-${{ github.run_id }}-${{ github.run_attempt }}
+    path: ${{ steps.package.outputs.path }}
+    if-no-files-found: error
+    retention-days: 30
+```
+
+Download that artifact from the specific build run. Install its archive and run the [release checks](/develop-apps/packaging#verify-the-installed-release). Record the build run ID, the full artifact name including run attempt, and the SHA-256 of the decompressed GitHub artifact's inner `.tar.gz` file. Compute that hash on the file you installed. The GitHub artifact ZIP has its own separate digest.
+
+<span id="example-github-actions-workflow" />
+
+## Submit the verified bytes
+
+Place this workflow on the repository's default branch. Dispatch it after verification and supply the recorded values. Configure the `pioneer-app-release` environment with the Registry variables and App signing secret. Give the environment required reviewers if your team uses them. The workflow never builds the App. A workflow rerun uses the same artifact coordinates and expected hash. If the artifact is gone, build and verify a new candidate before publishing.
+
+```yaml .github/workflows/publish-verified-app.yml
+name: Publish verified Pioneer App
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run ID that produced the verified archive
+        required: true
+        type: string
+      artifact:
+        description: Exact artifact name including the run attempt
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the archive installed during verification
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: pioneer-app-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pioneer-app-release
+    steps:
+      - name: Fetch and verify the candidate
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          ARTIFACT: ${{ inputs.artifact }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          [[ "$ARTIFACT" =~ ^pioneer-app-$BUILD_RUN-[1-9][0-9]*$ ]]
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          dir=$(mktemp -d)
+          gh run download "$BUILD_RUN" --name "$ARTIFACT" --dir "$dir"
+          shopt -s nullglob
+          files=("$dir/"*.tar.gz)
+          [[ ${#files[@]} == 1 && -f "${files[0]}" && ! -L "${files[0]}" ]]
+          printf '%s  %s\n' "$EXPECTED" "${files[0]}" | sha256sum --check
+          chmod 400 "${files[0]}"
+          printf 'path=%s\n' "${files[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Install PAS
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/pioneerdotai/pas/releases/download/v0.2.0
+          pas_bin="$RUNNER_TEMP/pas-bin"
+          curl -fsSLo "$RUNNER_TEMP/pas.sh" "$base/pas.sh"
+          PIONEER_APPS_RELEASE_BASE="$base" PIONEER_APPS_INSTALL_DIR="$pas_bin" bash "$RUNNER_TEMP/pas.sh"
+          test "$("$pas_bin/pas" --version)" = "pas 0.2.0"
+          printf '%s\n' "$pas_bin" >> "$GITHUB_PATH"
+
+      - name: Publish
+        shell: bash
+        env:
+          PIONEER_APPS_REGISTRY_URL: ${{ vars.PIONEER_APPS_REGISTRY_URL }}
+          PAS_DEVELOPER: ${{ vars.PAS_DEVELOPER }}
+          PAS_SIGNING_KEY: ${{ secrets.PAS_SIGNING_KEY }}
+          PAS_ARCHIVE: ${{ steps.candidate.outputs.path }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$PAS_ARCHIVE" | sha256sum --check
+          pas publish "$PAS_ARCHIVE"
+```
+
+[GitHub artifact download CLI](https://cli.github.com/manual/gh_run_download) · [GitHub workflow dispatch](https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#onworkflow_dispatchinputs)
+
+## Rotate or revoke the key
+
+Create a new key from the same App's menu, update the secret, and revoke the previous key by pasting its public key into **Revoke CI signing key**. Account recovery replaces device keys. Revoke a CI key separately if it was exposed.
+
+After a timeout, check the exact App version and digest before retrying. If the expected release is present, publication succeeded. For a private listing, inspect the owner session and use your release logs or Registry operator to confirm the uploaded digest. If the release is absent, wait for the applicable rate or cooldown interval and retry with the same dispatch inputs. Changed bytes require a new verified artifact and, if that version is already present, a higher version. [Publication errors](/develop-apps/publishing#handle-publication-errors)

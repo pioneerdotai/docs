@@ -1,112 +1,79 @@
 ---
-title: "Conversation Timeline"
-description: "Read Pioneer thread timelines, tool events, outputs, and errors."
+title: "Work in Conversations"
+sidebarTitle: "Conversations"
+description: "Choose a mode, read the timeline, and find conversations that need attention."
 icon: "messages"
 ---
 
-A Pioneer thread records the chat transcript and the work performed around it.
+Open **New thread** from the sidebar or choose an existing conversation from the thread tree. A conversation's timeline is the record of what people said and what the assistant did. If a thread is shared, check who can read it before adding a document or personal detail.
 
-Agents can call tools, so the timeline also shows which model responded, which tools ran, what they returned, whether anything failed, and whether anything changed.
+<span id="choose-chat-agent-or-message" />
+
+## Choose Ask, Chat, or Agent
+
+| Mode | Use it to… | Example |
+| --- | --- | --- |
+| **Ask** | Ask a model to explain, brainstorm, analyze, or write | “Turn these pasted notes into a follow-up.” |
+| **Agent** | Ask the assistant to use available tools and carry out work | “Read the attached notes and create a report I can download.” |
+| **Chat** | Talk to the people in the thread without starting AI | “I’ll confirm the room this afternoon.” |
+
+Choose the mode in the composer before sending. In **Ask** and **Agent**, choose an available model. For **Agent**, check the [permission mode](/getting-started/permissions), especially when you expect work on files or an external service. [Ask an agent to use tools](/desktop/tools) explains how to verify the result.
 
 ## Keep working while the agent works
 
-In a collaborative thread, sending a message starts its own background task. The composer remains available after you send it, even when the request needs a long time to finish.
+Watch the conversation for progress and approval requests. When a request is running as a background task, open its task card to see details. You can switch conversations, or switch to **Chat** to write to the people in that conversation while an AI request runs. Closing the conversation does not stop work already accepted by a running Gateway.
 
-While the task runs, you can:
-
-- send a follow-up without interrupting the work that is already running;
-- start another request, such as researching one idea while the agent builds another;
-- open another thread and continue a separate piece of work.
-
-Pioneer keeps the model, provider, reasoning level, permission mode, skills, attachments, and runtime settings attached to the request that started the work. A later message does not silently change an already-running task.
-
-The timeline places a live task card next to the message that started it. The card shows status and elapsed time. Open it to inspect the child conversation, send a follow-up in that task, or stop the work. When it finishes, the result is delivered to the original thread, where you can continue from it.
-
-If the gateway recovers a running turn after a restart, its task card remains controllable. You can still stop the work while it is running again.
-
-This is different from an explicit scheduled or workflow task. Use [Tasks](/tasks/overview) when work needs its own schedule, dependencies, retries, delivery rules, or repeatable lifecycle.
+Use the stop control when it is offered to cancel the active work. A running CLI turn can offer **Send to running CLI turn** to steer it. If it is unavailable, wait for the turn to finish or stop it before sending the revised request.
 
 ## Read the timeline
 
-For a simple turn, the timeline may show only your message and the assistant response.
+Open an action to see what the assistant asked a tool to do and how the tool responded. Check the original request, any approval decisions, and the final reply together. A successful response may describe what was attempted. Check the tool result or open the returned file to verify the outcome.
 
-When a turn uses tools, open the tool events. Check the tool name, arguments, working directory, file paths, output, error output, and whether the tool changed anything. This is especially important on remote gateways, where a path that looks local may actually belong to a server.
+### Reply, edit, or delete
 
-Long-running timeline items can be collapsed while they are still running, so you can keep the conversation readable without losing the underlying activity. Running, completed, failed, cancelled, and blocked work use explicit terminal labels; an older live update must not make finished work look active again.
-
-<Note>
-  Tool calls execute through the gateway. In a remote gateway thread, commands and file paths belong to the remote machine. Use the composer permission mode to decide whether Pioneer should allow, ask, audit, or block commands, edits, network actions, and other sensitive tool calls.
-</Note>
+Open a message's actions to reply with a reference to it. People with the appropriate access can edit or delete eligible messages. Use **View edit history** or the history action to inspect prior versions when the action is available. If you see a conflict, reopen the current message before saving. Changing a message does not undo work that already ran. [Message history and shared threads](/desktop/account-and-collaboration#message-history).
 
 ## Delegated work in the timeline
 
-In Agent mode, a parent turn can create attached subagent tasks. Each subagent runs in a hidden child thread, but the parent timeline still shows the task activity: task creation, child progress, task waits, review-required candidates, revision requests, accept decisions, and final task completion.
-
-When a subagent result needs review, the parent agent does not have to accept it immediately. It can call `task_revise` with concrete feedback. Pioneer then records the rejected candidate, starts a revision turn in the same child thread, and shows the revised child activity under the parent workflow. When the parent accepts the revised candidate, the task completes and the accepted result becomes the task result.
-
-Use the timeline to audit multi-agent work: expand the task items, read the child result summaries, check parent review feedback, and confirm which candidate was accepted.
+A task card can lead to a child conversation with its own progress, approvals, or output. Open it to see why a task is waiting or what it produced. Return to the original thread for the result or review status, if delivery was configured there.
 
 ## Start with narrow prompts
 
-When you are learning a project or testing a gateway, start with read-only requests:
-
-```text
-Inspect the repository and summarize the major folders. Do not modify files.
-```
-
-```text
-Find where provider keys are configured. Do not print any secrets.
-```
-
-```text
-Explain what you would change first, but do not edit files yet.
-```
-
-After you trust the environment, you can allow edits. Be explicit about scope:
-
-```text
-Update only the README. Do not modify source code. Summarize the exact changes when done.
-```
-
-```text
-Fix the failing CLI test. Keep the change scoped to the CLI crate unless you find a direct dependency.
-```
+Say what to use, what to hand back, and what to leave alone. For example, “From these notes, list decisions and actions with owners. Ask about missing dates. Return the draft here.” Add more instructions if needed after you see the first result.
 
 ## Keep threads clean
 
-Use one thread for one goal. A thread that moves from research to edits, deployment, provider debugging, and task design becomes hard to reason about.
-
-Start a new thread when the goal changes. Put high-risk tool work in its own thread. Give threads names that make sense when you come back a week later.
+Use the same thread for follow-up questions about the same work. Use another thread for an unrelated topic. Give threads recognizable names and put related conversations in folders. If a new conversation needs an earlier result, [attach the relevant file](/desktop/artifacts#reuse-artifacts) or include the key detail in your message.
 
 ## When something fails
 
-Open the failed item first. Provider errors usually point to API keys, model names, quota, endpoint, or network access. Tool errors usually point to permission prompts, denied requests, missing commands, wrong working directories, timeouts, or file paths that exist on one gateway but not another.
-
-If the error is unclear, retry with a smaller prompt. Ask the agent to inspect and explain before asking it to fix.
+- **Waiting for approval:** open the request and check what the agent is about to do.
+- **Model or provider error:** check the selected model and whether its provider is connected in this workspace.
+- **Tool error:** open the action, confirm the target is reachable from this Gateway, and check its permissions or sign-in.
+- **Disconnected:** reconnect and inspect the conversation before resending. Use the most recent status to avoid repeating an action that may already have run.
 
 ## Attachments
 
-Use attachments for screenshots, logs, text files, and documents that are directly relevant to the thread. Avoid adding unrelated context just in case it helps. A smaller context is easier for the agent to use.
+Use the composer to attach a local file or select an existing artifact. Check what is attached before sending, especially in shared threads. [Upload, download, and reuse files](/desktop/artifacts).
 
-Uploaded files and agent-created files are stored as workspace-scoped artifacts. See [Artifacts](/desktop/artifacts) for upload, preview, download, and reuse workflows.
+## Floating chats
 
-Follow-up turns do not automatically reattach every old file in the thread. If a recent history message with an artifact is included in the model request, Pioneer can include a compact artifact reference next to that message. If an older message is found through thread context recall, the recalled snippet can include refs for artifacts that belonged to that snippet. The model can then read a specific artifact only when it needs the file content.
+On Desktop, open the thread's context menu in the sidebar and choose **Open in New Window**. Use it to keep a conversation beside an App or another thread. Before attaching context from an App, focus the conversation that should receive it and confirm the attachment shows in its composer.
 
-The composer add button can attach files or folders, skills, and MCP capabilities. Skill and MCP selections appear as chips above the input, just like file attachments, and are scoped to the next turn. They are not inserted into the message text.
+## Thread activity and Inbox
 
-The composer filters capability choices against the selected provider or CLI runtime. A capability can be installed and healthy yet unavailable for one model because that provider or runtime does not support the required tool surface; Pioneer keeps the reason visible instead of silently sending a turn without the selection.
+- **Need attention** shows threads with unread activity.
+- **Working** shows threads with active task work. A thread can appear here and under **Need attention**.
+- **Recent** shows other threads active within the configured recent window. The Gateway default is 48 hours.
+- The full **Threads** tree also includes older conversations.
 
-The composer permission mode is also scoped to the next turn. Start with **Supervised** when you want approval prompts, switch to **Auto-accept edits** when file edits are expected, and reserve **Full access** for trusted workflows.
+Open **Inbox** for task completion notifications. Open an entry to inspect the result or its linked conversation. Inbox read state belongs to your account in the workspace. An Inbox entry and unread activity inside a thread are tracked separately.
 
-When a turn is sent, file, skill, and MCP chips are rendered on the user message in the timeline. For MCP, you can attach either a whole server or individual tools; selecting the whole server is the server-level choice for that turn.
+## Voice and video calls
 
-Use [AGENTS.md](/desktop/agents-md) when you want persistent instructions to apply automatically to threads in a folder or across the whole thread tree.
+[Call or join people in a thread](/desktop/voice-and-calls#start-or-join-a-call). To dictate a message or AI request, use [Voice Input in the composer](/desktop/voice-and-calls#speak-a-request-to-the-assistant).
 
 ## Further reading
 
-- [Agent Loop](/architecture/agent-loop) explains what happens after a turn starts.
-- [Permission Modes](/getting-started/permissions) explains Supervised, Auto-accept edits, and Full access.
-- [Tools Architecture](/architecture/tools) explains tool execution and why tool access is sensitive.
-- [Tasks Architecture](/architecture/tasks) explains subagent tasks and task-aware timelines.
-- [Artifacts Architecture](/architecture/artifacts) explains how files stay available across turns.
-- [Thread Episodic Context](/architecture/thread-episodic-context) explains searchable conversation recall.
+- [Find and reuse task results](/tasks/overview)
+- [Continue the conversation on Mobile](/mobile/working)

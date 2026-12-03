@@ -19,7 +19,7 @@ The gateway remains authoritative for:
 
 - workspaces, threads, turns, tasks, artifacts, skills, MCP, provider keys, and settings;
 - tool execution, MCP server processes, CLI agent runtime sessions, provider calls, and task scheduling;
-- persistence through `gateway.db`, secret storage through `keystore.db`, and notification fanout to connected sessions.
+- persistence through Gateway PostgreSQL, secret storage through `keystore.db`, and notification fanout to connected sessions.
 
 Client shells should not duplicate those decisions. They should use shared client helpers when the behavior is protocol-facing or reusable across shells, and keep only platform-specific behavior in the shell.
 
@@ -37,21 +37,18 @@ When behavior should match across clients, the shell should not parse raw gatewa
 
 ## Desktop shell
 
-`crates/desktop` is the native GPUI desktop app. It can start and manage a local gateway, connect to remote gateways, store device-session credentials through the desktop secret layer, and render the full conversation/workspace UI.
+`crates/desktop` is the native GPUI shell. It owns windows, menus, local Gateway setup and service management, local credential storage, OS integration, and application of shared Rust projections. Feature crates supply GPUI surfaces.
 
-Desktop-specific code owns windows, menus, GPUI views, local gateway install/start flows, OS open/reveal actions, desktop registry files, and other native UI concerns.
+| Area | Source |
+|---|---|
+| Lifecycle and root shell | `crates/desktop/src/client_runtime`, `desktop_shell.rs`, `gateway` |
+| Conversation, composer and call UI | `crates/desktop-thread` |
+| Directory, activity sections and floating chat | `crates/desktop-workspaces`, `crates/desktop/src/floating_chat.rs` |
+| Provider, skill and MCP screens | `crates/desktop-providers`, `crates/desktop-skills`, `crates/desktop-mcp` |
+| Settings and member administration | `crates/desktop-settings`, `crates/desktop-administration` |
+| App views, package lifecycle and Inbox | `crates/desktop-apps`, `crates/desktop-packages`, `crates/desktop-task-notifications` |
 
-Important desktop areas:
-
-| Area | Code | Notes |
-| --- | --- | --- |
-| App flow | `crates/desktop/src/app/flow/*` | Bootstrap, connection event pump, workspace bootstrap/switch, thread start queues, turn resume queues, and gateway lifecycle operations. |
-| Root state | `crates/desktop/src/app/root/*` | Cross-screen state, model selection, root queries, and mutations. |
-| Conversation UI | `crates/desktop/src/app/thread/view/*` | Composer, timeline, approvals, artifacts panel, header, running state, and timeline item views. |
-| Providers/MCP/Skills | `crates/desktop/src/app/providers`, `mcp`, `skills` | Shell UI around shared client queries and gateway protocol calls. |
-| Settings | `crates/desktop/src/app/settings/*` | Gateway-owned settings, remote access controls, memory/thread-context toggles, and local presentation. |
-
-Desktop may manage a local gateway process because it runs on a workstation-class OS. That responsibility should not move into `pioneer-client`; it is shell/OS integration.
+Desktop consumes `pioneer-client` directly. FFI envelopes belong to the mobile shell boundary.
 
 ## Mobile shell
 
@@ -64,13 +61,13 @@ Desktop may manage a local gateway process because it runs on a workstation-clas
 - schema exports under `src/client/schema`;
 - `@pioneer/client-nitro` for the Rust FFI bridge.
 
-Mobile stores its gateway registry in MMKV-backed local storage and device-session credentials in Expo SecureStore. It connects to remote gateways; it does not currently supervise a local gateway process on the phone.
+Mobile stores its gateway registry in MMKV-backed local storage and its refresh envelope in Expo SecureStore. It connects to remote gateways; it does not currently supervise a local gateway process on the phone.
 
-Mobile should call through the Nitro module for shared behavior rather than reimplementing Rust reducers in TypeScript. TypeScript owns screens, navigation, local store orchestration, platform permissions, localization, file picker behavior, microphone capture, and presentation glue.
+Mobile reaches shared Rust reducers through the Nitro module in `pioneer-app/modules/pioneer-client-nitro`. TypeScript owns screens, navigation, local store orchestration, platform permissions, localization, file pickers and media capture. [Thread calls](/architecture/calls) follows the boundary between shared call control and shell media.
 
 ## Shared client core
 
-`pioneer-client` is intentionally shell-neutral. Code belongs there when it can run without GPUI, React Native, native dialogs, or OS-specific process management.
+`pioneer-client` is shell-neutral. Code belongs there when it can run without GPUI, React Native, native dialogs, or OS-specific process management.
 
 Good candidates for `pioneer-client` include:
 
@@ -93,7 +90,7 @@ Keep code in a shell when it needs a window, native picker, app storage, secure 
 
 `ClientRuntime` is the long-lived shared object behind client operations. It owns connection-oriented workers, request helpers, reducer state, and diagnostic/event streams. Shells should treat it as the local client engine, not as a gateway substitute.
 
-The runtime can validate and plan gateway registry mutations without writing secrets directly. For example, remote gateway add/update planning produces credential refs and registry plans; the shell then writes the raw session credential through its platform secret store. This keeps secret handling platform-specific while keeping registry semantics shared.
+The runtime can validate and plan gateway registry mutations without writing secrets directly. For example, remote gateway add/update planning produces credential refs and registry plans; the shell persists the refresh envelope. Desktop uses `DbKeyStore` in its runtime home, and Mobile uses Expo SecureStore. The live client session uses its access token to authenticate requests.
 
 ## Transport
 
@@ -111,9 +108,11 @@ Transport code should stay unaware of GPUI and React Native. It is allowed to kn
 
 ## Timeline projection
 
+The shared client publishes a workspace directory snapshot separately from the opened thread's timeline. A thread reached through activity can be opened while its canonical row is unavailable. Follow [Thread directory and activity](/architecture/thread-directory) for workspace push bootstrap, expiry, and repair.
+
 The timeline projection is shared because every client needs the same interpretation of gateway events. `crates/client/src/conversation`, `timeline`, and `threads` turn protocol items into rows such as agent messages, reasoning, tool calls, downloads, system events, task rows, message revisions, authorship, and final statuses.
 
-This layer is where UI-adjacent normalization belongs. For example, a shell should not decide independently how to coalesce tool rows or label a final turn status if the behavior should match desktop and mobile.
+Put shared display rules here. For example, desktop and mobile can use the same logic to group tool rows or label a turn's final status.
 
 The current semantic timeline surface uses `thread/timeline/page` for top-level blocks, `turn/work/page` for paginated work inside a turn block, and `turn/work/items/get` for targeted item refreshes. Live updates such as `thread/timeline/blocks/changed`, `turn/work/items/changed`, and `turn/work/state/changed` invalidate shared caches so shells can reload pages consistently instead of rebuilding timeline layout from raw events.
 
@@ -121,13 +120,15 @@ Collaborative Composer submissions add detached task blocks to that same project
 
 ## Composer planning
 
-Composer helpers live in `crates/client/src/composer`. They convert user-selected attachments, skills, MCP capabilities, model selections, permission mode, and draft state into turn-ready protocol inputs. This is where capability rejection rows, permission-mode labels, and picker filtering belong.
+Composer helpers live in `crates/client/src/composer`. They convert user-selected attachments, skills, MCP capabilities, model selections, permission mode, and draft state into turn-ready protocol inputs. Use these helpers for capability rejection rows, permission-mode labels, and picker filtering.
 
-The gateway still enforces policy. Client composer planning is a presentation and preflight layer that exposes invalid choices early; it is not an authorization boundary.
+Composer planning shows invalid choices before submission. The Gateway enforces policy.
 
 Model selection state includes provider, model, optional selected reasoning effort, and whether the selection was manually chosen. Permission mode state is per composer draft and maps directly to `TurnPermissionProfileSelection`. When the selected provider or model changes, shared client logic clears the selected reasoning effort so stale effort values from a previous model are not sent to the gateway. If the selection is resolved from an existing thread, the resolved effort can be carried forward.
 
 The thread origin also determines Composer execution. A `Collaborative` thread launches detached task work, so the client keeps the Composer available and treats the launch settings as immutable for that request. `DirectMessage` and compatibility/internal foreground origins continue to render a normal in-thread turn. This decision comes from the gateway thread contract; client shells must not infer it from sidebar visibility or implement separate desktop and mobile rules.
+
+On Send, the client captures a submission and presents foreground preparation separately from the active turn. Gateway owns admission, history preparation, activation, and publication. A successful foreground start response identifies admitted work. It does not imply a provider result has arrived. On reconnect, reconcile from the authoritative thread and turn projections. Workspace push delivers scoped directory/activity and Inbox patches independently from the conversation timeline.
 
 ## Identity and collaboration projections
 
@@ -152,7 +153,7 @@ Voice input uses the same gateway-owned turn model as text input. The shell owns
 - frozen `VoiceTurnContext` preparation for attachments, capabilities, model selection, reasoning, permission profile, and CLI runtime options;
 - result reductions that tell shells whether to keep finalizing, clear state, show no-speech, or show an error.
 
-The client must not insert gateway transcription text into the draft. Successful voice sessions are rendered from normal turn notifications plus thread timeline-page and turn work-page APIs after the gateway starts the turn.
+The Gateway combines the frozen context with the transcript and commits a message or admits executable work. The client uses the voice result to settle the matching capture operation and reads the resulting history or work through ordinary turn notifications and pagination.
 
 ## FFI and schemas
 
@@ -176,15 +177,15 @@ The FFI boundary uses tagged responses:
 - `{"status":"ok","value":...}`
 - `{"status":"error","message":"...","code":...}`
 
-This keeps the C ABI narrow and avoids exposing Rust panic/unwind behavior across the boundary. `pioneer-client-ffi` catches panics around exported operations and records diagnostics.
+`pioneer-client-ffi` catches panics around exported operations and records diagnostics before returning to the caller. The tagged responses keep the C ABI narrow.
 
-Generated client schemas have two jobs. First, they make TypeScript bindings reviewable and reproducible. Second, they make accidental shell-only DTO changes visible during contract review. If a mobile screen needs a new field that is derived from protocol state, prefer adding it to shared client DTOs rather than constructing it ad hoc in TypeScript.
+Generated client schemas let reviewers reproduce the TypeScript bindings and spot changes that only affect the shell. If a mobile screen needs a new field that is derived from protocol state, prefer adding it to shared client DTOs rather than constructing it ad hoc in TypeScript.
 
 ## Generated mobile contracts
 
 `pioneer-app/src/client/generated` and `pioneer-app/src/client/schema` are generated from the Rust client/FFI contract. They include DTOs for gateway registry plans, active-thread snapshots, composer rows, permission mode options, provider/model selection, reasoning effort rows, CLI runtime pending requests, settings, MCP catalog rows, skill diagnostics, task review display, timeline rows, and workspace bootstrap.
 
-Current model-selection, reasoning, security, and voice DTOs include `composer_model_selection`, `composer_model_selection_candidate`, `composer_model_selection_state`, `provider_model_reasoning_capabilities`, `reasoning_capability_source`, `reasoning_effort_row`, `reasoning_effort_rows_request`, `reasoning_effort_rows_response`, `turn_reasoning_selection`, `client_turn_security_summary`, `client_security_diagnostic`, `voice_composer_lock_state`, `voice_finalize_response_reduction`, and `voice_session_result_reduction`.
+The Nitro module keeps boundary metadata in `pioneer-app/modules/pioneer-client-nitro/boundary-source.json`. Check the expected Rust input set when reviewing regenerated artifacts. A presentation-only field in a bridge schema need not become a Gateway RPC field.
 
 When changing a shared client DTO:
 
@@ -197,10 +198,10 @@ Do not edit generated TypeScript as the source of truth.
 
 ## Design rules
 
-- Gateway authority beats client convenience. Do not make a client shell the owner of workspaces, tasks, provider keys, MCP runtime, skills, or turn state.
+- Keep the gateway responsible for workspaces, tasks, provider keys, MCP runtime, skills, or turn state.
 - Put cross-client behavior in `pioneer-client` before duplicating it in desktop and mobile.
 - Keep FFI methods coarse enough to be stable but small enough to test.
-- Keep platform secret storage in the shell; keep registry and validation semantics in shared client code.
+- Keep credential persistence in the shell and registry validation in shared client code.
 - Keep protocol DTOs distinct from client presentation DTOs. Protocol is the gateway contract; client DTOs are shell-facing projections.
 - When adding a client-visible gateway feature, update `protocol`, gateway handlers, `pioneer-client`, FFI/schema export when mobile needs it, and the shell views together.
 

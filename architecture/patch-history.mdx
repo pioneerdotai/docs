@@ -3,9 +3,9 @@ title: "Patch history and file mutation"
 description: "How Pioneer applies authorized file changes, records exact history, and exposes filesystem coverage to clients."
 ---
 
-Pioneer has one native filesystem mutation path: `apply_patch`. Providers may describe a file change in their own event format, but the gateway routes supported mutations through the native engine or records a provider aggregate with an explicit authority and exactness label.
+The `apply_patch` engine records verifiable history for its own file mutations. Other tools and runtimes can write files too. Gateway records a runtime-reported aggregate or an incomplete coverage state when it lacks exact engine evidence.
 
-Patch history exists to answer a practical question after a turn: what changed, which execution made the change, and how certain is the recorded diff? The answer is stored as durable records rather than reconstructed from a live process or a provider's last message.
+Patch history records what changed, which execution made the change, and how much of the diff the Gateway could verify. Those records survive the execution.
 
 ## Mutation pipeline
 
@@ -45,7 +45,9 @@ The record keeps paths in several forms because each serves a different consumer
 
 ## Coverage and exactness
 
-The query response reports more than a list of files. It includes:
+Start with the item and its recorded source when a diff is visible. The mutation engine can verify its own applied patches. An external runtime can report an aggregate with less evidence. Any change to the client label must preserve that distinction through the projection and the patch-history query.
+
+Along with the file list, the query returns these coverage fields.
 
 | Field | Meaning |
 | --- | --- |
@@ -55,7 +57,7 @@ The query response reports more than a list of files. It includes:
 | `filesystem` | Whether filesystem observation is pending, complete, or incomplete, with reasons and sources. |
 | `first_missing_ordinal` | The first commit ordinal that prevents the query from claiming complete coverage. |
 
-This distinction matters during recovery. A provider may have emitted a final aggregate diff while the gateway was restarting. The UI can show the change, but it should not label it as exact until native history has verified it.
+During recovery, the UI can show an aggregate diff the provider emitted while the Gateway was restarting. Label it exact only after native history verifies it.
 
 ## Views and queries
 
@@ -85,9 +87,9 @@ The same approach is used for Codex and managed Claude adapters. Their provider-
 
 ## File viewer boundary
 
-The source-file workflow uses patch and thread context as a navigation surface. A markdown link can identify a workspace file and an optional line or column. Mobile and FFI clients ask the gateway for a short-lived `thread/file/view_grant/create` grant, then fetch an authenticated HTTP representation. The gateway resolves the path against the authorized thread and serves a bounded text file. Desktop handles local file targets with its configured OS opener and does not send an arbitrary local desktop path to a remote gateway.
+Clients use patch and thread context to find source files. A markdown link can identify a workspace file and an optional line or column. Mobile and FFI clients ask the gateway for a short-lived `thread/file/view_grant/create` grant, then fetch an authenticated HTTP representation. The gateway resolves the path against the authorized thread and serves a bounded text file. Desktop handles local file targets with its configured OS opener and does not send an arbitrary local desktop path to a remote gateway.
 
-This is separate from artifact delivery. Artifacts are durable uploaded or generated blobs. Thread file viewing reads a gateway workspace file under the current thread's authorization. See [File viewer](/desktop/file-viewer) and [Artifacts architecture](/architecture/artifacts) for the two client workflows.
+Artifact delivery serves stored copies of uploaded or generated files. Thread file viewing reads a gateway workspace file under the current thread's authorization. See [File viewer](/desktop/file-viewer) and [Artifacts architecture](/architecture/artifacts) for the two client workflows.
 
 ## Code map
 

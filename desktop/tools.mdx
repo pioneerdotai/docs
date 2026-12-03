@@ -1,0 +1,29 @@
+---
+title: "Ask an Agent to Use Tools"
+description: "Choose the right tool for a request and verify what happened."
+icon: "wrench"
+---
+
+Choose **Agent** when Pioneer needs to look something up, create a file, or act in a connected service. Which tools it can use depends on the selected model, workspace, and Gateway. Check the [permission mode](/getting-started/permissions) before you send.
+
+## Ask for a result you can check
+
+Give the agent the input, say what actions you want, and describe the result. For example, “Read the attached agenda. Check the dates against the connected calendar and report any conflicts in this thread. Leave the calendar entries alone.”
+
+For public information, you can ask for a web lookup and links to the sources. For files you provide, attach them in the composer. For information in an account or service, use an eligible [MCP connection](/mcp/overview) or [App](/apps/using#use-an-app-in-a-turn) and confirm its authorization. An Ask request is enough for rewriting text you already have.
+
+## Work with a browser or desktop
+
+Where an eligible browser capability is available, you can ask the agent to read or work through a page. Specify the site and any boundary such as filling a draft up to the preview step. If it needs a sign-in or an approval, check the request before continuing.
+
+If the Gateway provides a compatible graphical session, computer use can control that session. On a remote Gateway that can be a different computer and desktop from the one you're looking at. If that capability is unavailable, check the Gateway build, the session, and your [permission settings](/getting-started/permissions). [Installation](/getting-started/installation#remote-gateway-install) explains the separate Gateway build.
+
+## Ask for a file or an interactive result
+
+For a document you can save, ask the agent to attach the finished output as an [artifact](/desktop/artifacts#agent-created-files). If inline HTML is available, you can also ask for a small interactive result in the conversation, such as a calculator or a filterable list. When Pioneer publishes the HTML result, it saves the document as an artifact you can reopen or download.
+
+Changes you make inside the preview, such as a filter selection or typed value, may reset when you reopen it. Ask for a separate export if you need to keep data in a format such as CSV.
+
+## Verify the action
+
+Read the action and its result in the conversation. When work changes a document or external service, open it and verify the outcome before treating it as finished. If a turn fails after making a partial change, check what succeeded before repeating it.

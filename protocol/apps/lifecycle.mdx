@@ -1,0 +1,68 @@
+---
+title: "Apps API"
+sidebarTitle: "Lifecycle"
+description: "Upload, preview, install, update, inspect, and remove a workspace App through Gateway JSON-RPC."
+---
+
+App lifecycle methods use the authenticated [Gateway connection](/protocol/introduction). The workspace determines visibility and management permissions. Use the App installation ID returned by Gateway in requests. The package slug and Registry release URL serve distribution.
+
+## Methods
+
+| Method | Params | Result | Purpose |
+| --- | --- | --- | --- |
+| `apps/list` | `AppsListParams` | `AppsListResponse` | Read `{ apps }` for a workspace. |
+| `apps/details` | `AppsDetailsParams` | `AppItem` | Read a visible App and its component status. |
+| `apps/preview` | `AppsSourceParams` | `AppsPreviewResponse` or `AppsUpdatePreviewResponse` | Inspect an uploaded archive. Set `target` for update preview. |
+| `apps/install` | `AppsInstallParams` | `AppItem` | Install the uploaded archive with the preview fingerprint. |
+| `apps/update` | `AppsUpdateParams` | `AppsMutationResponse` | Apply an admitted update with revision, fingerprint, and confirmation. |
+| `apps/set_enabled` | `AppsSetEnabledParams` | `AppItem` | Set enablement and implicit invocation, or change the idle unload policy separately. |
+| `apps/remove` | `AppsRemoveParams` | `AppsMutationResponse` | Remove the App with explicit data purge policy. |
+| `apps/retry` | `AppsRetryParams` | `AppsMutationResponse` | Retry eligible components or restore explicitly removed components when requested. |
+| `apps/continue` | `AppsContinueParams` | `AppsMutationResponse` | Continue recorded interrupted lifecycle work. |
+| `apps/runtime_info` | `AppViewParams` | `AppRuntimeInfo` | Read live state, execution identity, diagnostic, and permitted logs. |
+
+The lifecycle request types are defined in [`apps.rs`](https://github.com/pioneerdotai/pioneer/blob/main/crates/protocol/src/apps.rs). Unknown request fields are rejected. For view methods, see [App view protocol](/protocol/apps/views). For local authoring methods, see [Dev Apps protocol](/protocol/apps/dev).
+
+## Upload and preview
+
+1. Open a [Skills upload](/protocol/skills#upload-flow) with `purpose: "app"`, the destination `workspace_id`, and `archive_format: "tar_gz"`.
+2. Stream the binary chunks on the same connection respecting the returned limits and acknowledgements, then finish the upload.
+3. Call `apps/preview` with the resulting `upload_id`. Hold onto the fingerprint if the user decides to install.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "aaaaaaaaaaaaaaaaaaaaa",
+  "method": "apps/preview",
+  "params": {
+    "workspace_id": "ws_000000000000000001",
+    "upload_id": "upl_000000000000000001"
+  }
+}
+```
+
+The preview returns the App name, nullable version, optional description, `fingerprint`, `components`, and `diagnostics`. After reviewing it, send the same `workspace_id` and `upload_id` and the preview's `fingerprint` as `expected_fingerprint` to `apps/install`. The archive upload and preview are scoped to the authorized workspace and transfer owner.
+
+## Preview and commit an update
+
+Call `apps/preview` with `target: { "app_id": "…", "expected_revision": 5 }` alongside the new upload ID and workspace ID. Read the new fingerprint from the nested `package` preview. The response includes `added`, `updated`, `identity_resets`, `removed`, `authorization_changes`, and `supporting_files_changed`. The component key is the component's `kind` and `key`. Gateway filters disclosures through workspace authorization.
+
+Use the current revision, new `upload_id`, and new package fingerprint in `apps/update`. Set `confirm_changes` after the user reviews the plan. Mutation results contain `app` (an App item or null) and `removed`. Read the new revision from the result before issuing another mutation. A stale revision calls for a refreshed App item and a new preview when relevant.
+
+## Read and change workspace state
+
+`AppItem` includes the installation `id`, `slug`, `name`, version, verified presentation metadata, `enabled`, implicit invocation policy, revision, installation `state` and `status`, components and diagnostics. Managed Apps with runtimes can have `auto_unload` in the projection. Use `apps/runtime_info` with `workspace_id` and `app_id` for separate live state, which may change without a new revision. Log output is restricted to Gateway superusers.
+
+For a normal `apps/set_enabled`, send `workspace_id`, `app_id`, `expected_revision`, and the target `enabled`. Include `allow_implicit_invocation` to change that policy. When setting `auto_unload`, send the App's **current** `enabled` value and omit `allow_implicit_invocation`. Auto unload is a separate setting for installed managed Apps with a runtime.
+
+`apps/remove` requires `purge_data`. Use `apps/retry` with optional `components` and `restore_removed` for the displayed diagnostic. Use `apps/continue` for recorded interrupted work. Both require the current revision. On `apps.unsupported_host_platform`, check the [Gateway host support table](/architecture/apps/runtime#guest-environment).
+
+## Fetch App artwork
+
+Use the verified image references in App metadata to fetch installed artwork. The native route supports `GET` and `HEAD` at `/storage/workspaces/{workspace_id}/apps/{app_id}/icons/{icon_revision}`. Send the native storage authentication headers from the Gateway connection. Gateway checks workspace access and the exact image revision. The reference is independent of the App's view lease.
+
+## Observe changes
+
+`apps/changed` carries `workspace_id`, `app_id`, and `revision`. It can carry `runtime_only: true` and an `execution_id` for live state updates. Refresh the relevant projection when notified. Keep [turn capability selection](/protocol/turns#turn-capabilities) pinned to the current revision.
+
+[Package installation](/architecture/apps/installation) follows the durable lifecycle. [Apps Registry API](/develop-apps/registry) covers publication and release downloads.

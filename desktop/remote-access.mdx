@@ -1,53 +1,38 @@
 ---
 title: "Remote Access"
-description: "Expose a gateway behind NAT through the gateway-owned remote-access tunnel."
+description: "Connect to your Gateway from another device and troubleshoot the connection."
 icon: "tower-broadcast"
 ---
 
-Remote access lets a gateway publish an endpoint through the configured Pioneer relay. A desktop or mobile client can then connect to that gateway remotely.
+A remote connection lets you open the same workspace from a phone, a second computer, or somewhere away from home. The computer running the Gateway needs to stay on and connected. If someone already operates the Gateway for you, ask for its address and an invitation or a [device activation](/desktop/account-and-collaboration#activate-a-device).
 
-The gateway owns the tunnel. The desktop app edits gateway settings and displays status; tool calls, MCP servers, local files, tasks, provider requests, and artifacts remain on the gateway host.
+## Remote access controls
 
-<Warning>
-  Remote access exposes the gateway environment. Protect activation codes, session credentials, and relay keys like passwords.
-</Warning>
+If you can manage Gateway settings, open **Settings > General** on Desktop while connected to the Gateway you want to expose.
 
-## What the desktop app controls
+1. Get the relay's **Service token** and the client-facing Gateway address from the relay operator.
+2. Expand **Remote access**, paste the token into **Service token**, and press Enter to save it.
+3. Turn on the **Remote access** switch. Saving the token keeps the switch in its current position. If the status says **Remote access is disabled**, check the switch.
+4. Wait for **Remote access tunnel is running**. On the other device, add the client-facing address and use an activation for your own account, or an invitation if you're joining as a new member. Each user's device still needs its own activation or invitation.
 
-The desktop settings screen can:
-
-| Control | Gateway effect |
-| --- | --- |
-| Enable remote access | Sets `settings.remote_access.enabled` through `settings/update`. |
-| Save relay key | Stores the remote-access key in the gateway keystore. The key is not written into `gateway-settings.toml`. |
-| Show status | Reads `settings.remote_access.status` and listens for `gateway/remote_access/status_changed`. |
-
-The relay server, local gateway address, service name, transport, and restart policy come from operator config under `[gateway.remote_access]`.
+Use your organization's Gateway address if you can reach it. If your network blocks a direct connection, you can connect through the relay.
 
 ## Status values
 
-Remote-access status is live runtime state from the gateway:
-
-| State | Meaning |
-| --- | --- |
-| `disabled` | Remote access is off. |
-| `starting` | The gateway is starting the tunnel process. |
-| `connected` | The tunnel is connected to the relay. |
-| `reconnecting` | The supervisor is retrying after a disconnect. |
-| `failed` | The supervisor hit an error. Check `error_kind` and `message`. |
-| `stopped` | The tunnel process is stopped. |
-
-Common error kinds include `missing_key`, `missing_binary`, `local_gateway_unavailable`, `relay_resolve_failed`, `relay_connect_failed`, `tunnel_auth_failed`, `unsupported_transport`, and `restart_limit_reached`.
+- **Remote access is disabled** means the switch is off. Turn it on when you want clients to reach the Gateway through the relay.
+- **Starting** or **Reconnecting** means the Gateway is trying to open or restore the relay connection.
+- **Remote access tunnel is running** means the relay connection is up. Use the exposed address when adding the Gateway on another device.
+- A missing or rejected token needs a valid service token from the relay operator. A failed connection may need the host operator to check relay configuration and network access.
+- If the Gateway or relay stops, remote clients lose connectivity. A new activation code alone won't restore it.
 
 ## Using the remote gateway
 
-After remote access is connected, add the exposed gateway address to another client as a remote gateway. Create a one-time activation code on the gateway host with `pioneer device create`, then enter it in the client. Later requests use the client session created during activation.
+On Desktop use the Gateway switcher, then **Add gateway > Connect remote**. On Mobile choose **Add remote gateway**. Enter the reachable address and complete the activation. Use a connection name you can recognize later, such as “Home computer.”
 
-The mobile app does not start a gateway on the phone. It connects to a reachable gateway, so remote access is the normal path for using a personal workstation or server from mobile.
+If you're prompted to reconnect, read the status first. For an unreachable host, check the address, network, and whether the Gateway is running. For an expired or revoked session, obtain a new activation for the same account. If Pioneer reports a Gateway identity mismatch, ask the operator to confirm the address and whether the Gateway was replaced before using a new code. If a Gateway account was suspended, ask the administrator about access.
+
+Removing a saved connection affects the device's list. Use **Devices** to revoke a session and stop that device from connecting.
 
 ## Configuration and protocol
 
-- [Configuration Reference](/configuration/reference) lists `[gateway.remote_access]` operator defaults.
-- [Settings API](/protocol/settings) documents `remote_access` snapshots, updates, key handling, and status notifications.
-- [Remote Access Architecture](/architecture/remote-access) explains the `pioneer-tunnel` supervisor, rathole status projection, and secret handling.
-- [Gateway Architecture](/architecture/gateway) explains where remote access fits in gateway startup and shutdown.
+If you host a Gateway, see [Remote access settings](/configuration/overview#remote-access-settings) for relay setup and [Installation](/getting-started/installation#remote-gateway-install) for starting and updating the service.

@@ -1,38 +1,64 @@
 ---
-title: "Scheduling Tasks"
-description: "Create manual and scheduled task runs."
+title: "Schedule and Stop Tasks"
+description: "Choose when a task runs, verify the next start, and pause or finish recurring work."
 icon: "calendar"
 ---
 
-Scheduling is for work that should run without an open thread.
-
-Do not start with a schedule. Start with a manual task, run it once, read the timeline, and make sure the result is useful.
-
-```text
-Check this workspace and summarize any changes since the last run. Do not modify files.
-```
-
-If that run is predictable, then add a schedule.
+Start by [running a task once](/tasks/overview#start-with-boring-tasks). Check what it read and where the result arrived. Then use an **Agent** conversation with task tools to establish a schedule. Give the task the inputs it will need on its own.
 
 ## Choosing a schedule
 
-Use schedules for repeatable work such as a morning summary, weekday project check, weekly research digest, or monthly maintenance report.
+| What you need | What to request |
+| --- | --- |
+| A report next Friday at a fixed time | A single future run with the calendar date and time zone |
+| A report every Monday morning | A recurring schedule with the weekday, local time, and time zone |
+| A check every six hours | An interval, plus when the first run should happen |
+| Work when another system sends an event | An incoming webhook trigger, configured by someone who controls the integration |
+| Work when a known task reaches review or has a problem | A task event subscription using the source task and its chosen events |
 
-Be careful with tasks that write files, send messages, delete data, rotate credentials, or run broad shell commands. Those should stay manual until you have tested them several times.
+For example, after checking a draft version of a report:
+
+```text
+Schedule a separate task called Weekly workshop check.
+Run every Monday at 9:00 AM Europe/London. Use the workshop calendar I select for this task. If you cannot read it,
+report the problem here and stop. Summarize upcoming workshop dates
+and missing owners. Read only.
+Send the full report to this conversation. Confirm the saved task ID,
+the next start time with time zone, and where the result will go.
+```
+
+## Start a task when another service sends an event
+
+An incoming webhook gives a sender an address that starts a task when it sends a request. For example, you could turn each fictional workshop registration into a checklist entry for review.
+
+1. In an **Agent** thread with task access, ask: “Create a task triggered by an incoming webhook. Treat the request body as registration data only. Summarize it and deliver the result in this thread. Give me the task identifier and the generated address and its reachability scope.” Saving the task leaves it waiting for an event.
+2. In your sender's webhook settings, paste the complete generated address and select **POST**. Keep the address private because it contains a secret. The sender must be able to reach it. A loopback address works only on the Gateway host, a LAN address requires access to the local network, and a public address must be reachable from the sender.
+3. Send one test from the sender with fictional data, such as a registration for Alex Example. A **202 Accepted** response with a run ID means the request was saved for processing. Check that run in Pioneer and confirm it returns the expected report to the thread. Each accepted POST can start a separate run, including a retry sent by the sender.
+4. Disable the webhook in the sender when you no longer want it sending events. In Pioneer, ask to pause the task for a temporary stop or finish it to stop future starts permanently. Check whether any already accepted runs are still active.
+
+The incoming webhook starts the task. [Outbound webhook delivery](/tasks/automation#delivery) sends a finished result to another service if you choose that destination.
+
+## Trigger and lifecycle choices
+
+A **trigger** is what starts a run. Confirm the saved trigger after asking to create or change a schedule. If you want one extra run now and the regular schedule to continue, ask for an extra run of the existing task with its schedule preserved.
+
+- Ask to **pause** when you want to stop new scheduled starts for now. Work already admitted can continue.
+- Ask to **resume** to let future schedule starts happen again. Confirm the next time or the active event subscription.
+- Ask to **finish** when you want to stop new work permanently and allow admitted work to complete. Confirm the finish request and check any remaining active run.
+- To interrupt work already running or queued, ask to cancel the relevant run or task where supported. Name the run or task to stop, then check its status.
+
+Use the task name and saved identifier if there could be several similar tasks.
 
 ## Time zones
 
-Be explicit about time zones. Your desktop computer, the gateway host, and the people reading the output may not be in the same place.
-
-If the UI or gateway build lets you choose a time zone, choose the one that matches the meaning of the task. A workday check should usually follow the work team's time zone, not whatever time zone the server happens to use.
+Write the time zone, for example **Europe/London**, especially for a team working in different locations. Check the returned start time after creating or changing the schedule. A weekly local time and a fixed number of hours between runs can behave differently across clock changes.
 
 ## Watch the first runs
 
-After scheduling, inspect the next few runs. Check their start times, gateway, tool behavior, and delivery destination.
+Check the first result and confirm it arrived in the intended place. If there is no report, ask Pioneer for the saved task's next start, last run status, and delivery outcome. If the run failed, inspect the linked work for a provider, approval, or connection error. If it succeeded without a message here, check the configured destination and whether it includes the result text.
 
-Pause the schedule when provider credentials change, MCP servers are unstable, task prompts are being edited, or the target system is under maintenance. Resume only after a successful manual run.
+Keep scheduled work self-contained. Name a source the Gateway can still access later, say what to read, and specify who should see the result. If the task is waiting on a recurring approval, run it manually while you assess the needed access.
 
 ## Further reading
 
-- [Tasks Architecture](/architecture/tasks) explains triggers, runs, retries, deliveries, and task state.
-- [Gateway Architecture](/architecture/gateway) explains why scheduled work continues on the gateway host.
+[Set up delivery or an event-driven workflow](/tasks/automation).

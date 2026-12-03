@@ -1,73 +1,58 @@
 ---
-title: "Automation Workflows"
-description: "Build task trees with dependencies, subagents, deliveries, retries, and write locks."
+title: "Combine Tasks, Reviews, and Delivery"
+description: "Split a larger job into parts, check the results, and send the finished work to the right place."
 icon: "robot"
 ---
 
-Automation workflows are for work that needs several tasks.
-
-A simple task might summarize a folder. A workflow might gather research, inspect a repository, ask several subagents to check different areas, merge their findings, and deliver a final report.
-
-Use a workflow when the work has real stages. A single task is easier to operate when there are no dependencies or separate outputs.
+One task is enough for a straightforward report. When parts have different inputs or need a separate check, give each part a clear deliverable and specify how the results fit together.
 
 ## Common shapes
 
-One common workflow is "do this, then use the result": a research task gathers material and a summary task turns it into a report.
-
-Another common shape is "check, then act." A task inspects a project. If it finds a problem, another task prepares a fix or opens a review thread.
-
-For larger jobs, Pioneer can send work to subagents. Each subagent runs in a child thread with its own instructions, model, context policy, and tool policy. The parent task collects the results.
+For a volunteer update, one worker could read meeting notes and extract decisions, while another checks dates against a calendar it can access. The parent assistant then compares the results and drafts the update. Ask it to flag disagreements for you and keep the draft in Pioneer until you review it.
 
 ## Review and revision loops
 
-For attached subagent workflows, "collect the results" is an explicit review step. A subagent produces a candidate result. The parent agent reads that candidate and either accepts it or sends revision feedback back to the same subagent.
+When creating a worker, ask for review before the result is used. Say what counts as a complete result. For example, require one source per reported date and a separate list of uncertain entries.
 
-Use revision loops when the parent can cheaply verify the child work: missing files, weak citations, incomplete coverage, wrong output format, unsafe edits, or a result that does not match the original task contract. The feedback should be concrete enough for the child to act on:
-
-```text
-The result is missing file:line references for the Desktop timeline path.
-Add a short "Revision verification" section with three exact links and a final conclusion.
-Do not rewrite the rest of the answer.
-```
-
-The revised work stays attached to the same task run history. Pioneer records the initial candidate, review event, revision turn, and accepted candidate. The parent therefore gets a normal workflow loop without losing the earlier work.
-
-Do not use revisions as a vague "try harder" request. If the parent cannot identify the problem, it should ask for a narrower follow-up task or accept the result with an explicit limitation.
+Open the proposed result from the task card or child conversation. If the controls are available to you, accept a complete result or request a revision with a concrete missing item, such as “Two dates have no sources. Add the source or mark each one unconfirmed.” Read the replacement before accepting. A worker can be waiting for review even though it has stopped writing.
 
 ## Dependencies
 
-Dependencies tell Pioneer when a task is allowed to run.
+A dependency says one task should wait for another. For example, tell the draft task to start after the date check succeeds. Say whether a failed or incomplete check should stop the draft or be reported for review. Ask Pioneer to confirm the saved dependency. A sentence in a task's instructions alone may not configure when it starts.
 
-Use them to keep order clear: run the summary only after research succeeds, skip delivery when the upstream task fails, or wait for several checks before merging results.
-
-Retries are useful for temporary failures such as provider timeouts, rate limits, network errors, or MCP server restarts. They should not hide bad prompts or unsafe write behavior.
+Retry a transient problem such as a timeout only after checking whether the previous attempt completed the action. This matters when an integration creates or sends something.
 
 ## Write locks
 
-If several tasks can modify the same files or external target, use write locks. A lock tells Pioneer that only one run should write to that target at a time.
-
-<Warning>
-  Write locks coordinate Pioneer task runs. They are separate from turn permissions and sandbox/resource policy: use locks for concurrency, and permission modes for access control.
-</Warning>
+If two tasks can change the same shared report, ask Pioneer to coordinate them using a write lock for that target, or have one produce a draft that the other reviews. A write lock orders participating task runs. [Permission modes](/getting-started/permissions) control what actions those runs may perform.
 
 ## Delivery
 
-Start with in-app results. Once the workflow is reliable, send results elsewhere only when you need to: another task, a webhook, an artifact store, or an external system.
+Say where the result should go when you create the task.
 
-The more places a workflow can deliver data, the more carefully you should test it. Make sure the result does not contain secrets or accidental private context.
+- **This conversation:** ask for a full report in the original thread when you want a durable message and the report itself.
+- **Another conversation:** identify the intended thread and confirm its audience.
+- **Inbox notification:** ask for an in-app notification when you need an alert, such as a completed check.
+- **External webhook:** use it only when you want results sent to another system and have a destination set up.
+- **Task history:** work can be saved without sending a separate message or alert.
+
+For a missing report, check both the run's result and delivery. A task can finish while delivery sends only a summary, goes somewhere else, or is still pending. Changing delivery applies to future results.
 
 ## A safe way to build one
 
-Build the workflow manually first. Run each task by itself. Read the timelines. Confirm the provider and model behavior. Check MCP server health. Confirm skills are expected. Then connect the tasks with dependencies.
-
-Only schedule the workflow after manual runs are boring.
+Ask in **Agent** mode to run each stage once, check its sources and output, then save the dependency or schedule. Check exactly which workspaces, capabilities, and audiences the workflow will use. For example:
 
 ```text
-Review this repository. Split the work into focused checks if needed. Use read-only tools unless a task explicitly requires edits. Return a Markdown report with findings, changed files, and open questions.
+Use two workers for the event update. One lists decisions from the notes.
+The other checks dates against the authorized calendar. Both are read-only.
+Wait for both results and check that each item has a source.
+Return a draft here. Leave sending it to me.
 ```
+
+## Coordinate workers with a monitor
+
+Use a saved monitor to handle reviews or exceptions while you're away. In an Agent thread with the bundled orchestration capability available, identify the worker tasks, ask the monitor to subscribe to review and failure events, tell it who can request changes, and specify where its report should go. Verify the source tasks, selected events, and delivery. If you want scheduled checks too, ask to preserve the event subscription when adding the schedule.
 
 ## Further reading
 
-- [Tasks Architecture](/architecture/tasks) explains dependencies, subagents, result candidates, review events, and write locks.
-- [Tools Architecture](/architecture/tools) explains tool execution, resource policy, and sandboxing.
-- [Artifacts Architecture](/architecture/artifacts) explains how task and subagent outputs are stored.
+[Verify a schedule and control future runs](/tasks/scheduling).

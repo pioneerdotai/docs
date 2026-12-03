@@ -1,0 +1,645 @@
+---
+title: "Build Todo with Python"
+sidebarTitle: "Python with raw Host API"
+description: "Create a personal task from chat, complete it in the view, and read it back through MCP."
+---
+
+You'll build a personal Todo list. Ask an agent to add “send the proposal” for tomorrow, then complete the task in the view. Both clients read and write the same record in your backend. Pioneer supplies the view URL, authenticated user identity and runtime. You define the task fields, storage and tools.
+
+## Before you start
+
+Use Pioneer Desktop and the [Pioneer CLI](/getting-started/installation) with a workspace on a local Gateway. Run the Bash or Zsh commands on that computer.
+
+Use Python 3.15 to match the managed Python runtime.
+
+## Create the project
+
+Start in a directory where you keep projects. Create the runtime directory and generate a small PNG for the app icon.
+
+```bash
+mkdir -p todo-py/{assets,runtime}
+cd todo-py
+python3 -c 'import base64,pathlib; pathlib.Path("assets/icon.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAO0lEQVR4nGNwtjhFU8QwasGoBXSz4MvX/2ho1IJRC/BbgGkcMWjUglEL6JpMRy0YkRaQjUYtGLWAcgQAz30695B8FOEAAAAASUVORK5CYII="))'
+```
+
+## Describe the app
+
+Create `app.json` in the project root with this metadata. You'll add runtime settings to the same file next.
+
+```json app.json
+{
+  "slug": "todo-py",
+  "name": "Todo (Python)",
+  "version": "0.1.0",
+  "shortDescription": "Create and complete personal tasks.",
+  "icon": {
+    "light": "assets/icon.png",
+    "dark": "assets/icon.png"
+  },
+  "developer": {
+    "name": "Workshop"
+  },
+  "categories": [
+    "productivity"
+  ]
+}
+```
+
+## Set the runtime and view path
+
+In `app.json`, add a comma after the `categories` array and insert these two fields before the final closing brace. Gateway uses port 3000 for a managed installation. The local process will listen on port 3699.
+
+```json app.json
+  "runtime": {
+    "environment": "python",
+    "cwd": "runtime",
+    "command": [
+      "python3",
+      "/app/runtime/server.py"
+    ],
+    "port": 3000,
+    "readiness": {
+      "path": "/healthz"
+    }
+  },
+  "ui": {
+    "path": "/"
+  }
+```
+
+## Keep local credentials and data out of Git
+
+Create `.gitignore` at the project root. The CLI registration returns the backend bootstrap. The local data directory will hold your Todo lists.
+
+```gitignore .gitignore
+credential.json
+.credential.*
+.pioneer-data/
+node_modules/
+.next/
+out/
+dist/
+```
+
+## Load the execution bootstrap
+
+Create `runtime/server.py` with the imports and configuration below. The local app reads `credential.json` from the directory in which you launch the server. In a managed execution Gateway gives you the bootstrap path.
+
+```python runtime/server.py
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+dev = os.environ.get("NODE_ENV") == "development"
+bootstrap_path = os.environ.get("PIONEER_BOOTSTRAP") or ("credential.json" if dev else "")
+bootstrap = json.loads(Path(bootstrap_path).read_text(encoding="utf-8"))
+execution_key = bootstrap["ui_proxy"]["credential"]
+if not isinstance(execution_key, str) or not re.fullmatch(r"[a-f0-9]{64}", execution_key):
+    raise SystemExit("Invalid execution credential")
+```
+
+## Authenticate readiness and serve the shell
+
+Append these helpers to `runtime/server.py`. Gateway authenticates its readiness probe. Serve the HTML and assets on loopback during development, or require the execution credential for those requests in a managed execution.
+
+```python runtime/server.py
+def header(request, name):
+    values = request.headers.get_all(name, [])
+    return values[0] if len(values) == 1 else ""
+
+def service(request):
+    value = header(request, "pioneer-app-execution-credential")
+    return re.fullmatch(r"[a-f0-9]{64}", value) and hmac.compare_digest(value, execution_key)
+
+def send(request, status, value, mime="application/json; charset=utf-8"):
+    payload = json.dumps(value).encode("utf-8") if mime.startswith("application/json") else value
+    request.send_response(status)
+    request.send_header("Content-Type", mime)
+    request.send_header("Cache-Control", "no-store")
+    request.send_header("Content-Length", str(len(payload)))
+    request.end_headers()
+    request.wfile.write(payload)
+```
+
+```python runtime/server.py
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.route()
+
+    def do_POST(self):
+        self.route()
+
+    def do_DELETE(self):
+        self.route()
+
+    def log_request(self, code="-", size="-"):
+        # Log the method and outcome without view paths or query strings.
+        self.log_message("%s %s", self.command, code)
+
+    def route(self):
+        try:
+            self.handle_route()
+        except ValueError as error:
+            send(self, 400, {"error": str(error)})
+        except OSError:
+            self.close_connection = True
+
+    def handle_route(self):
+        path = urlsplit(self.path).path
+        if path == "/healthz" and self.command == "GET":
+            self.send_response(204 if service(self) else 401)
+            self.end_headers()
+            return
+        if path in ASSETS and self.command == "GET" and (dev or service(self)):
+            filename, mime = ASSETS[path]
+            return send(self, 200, Path(__file__).with_name("view").joinpath(filename).read_bytes(), mime)
+        return send(self, 404, {"error": "Route not found"})
+```
+
+## Start listening
+
+Append the asset allowlist and listener to `runtime/server.py`. Use port 3699 for the development server and port 3000 in a managed execution.
+
+```python runtime/server.py
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+}
+address = ("127.0.0.1", 3699) if dev else ("0.0.0.0", 3000)
+
+if __name__ == "__main__":
+    with ThreadingHTTPServer(address, Handler) as server:
+        server.serve_forever()
+```
+
+## Create the first screen
+
+Run `mkdir -p runtime/view` from the project root and create `runtime/view/index.html`. You'll use this HTML page to check the view mount before adding any Todo routes.
+
+```html runtime/view/index.html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo</title>
+</head>
+<body>
+  <main><h1>Todo</h1><section>Todo is ready.</section></main>
+</body>
+</html>
+```
+
+## Register and open the Dev App
+
+Follow [Register a project](/develop-apps/local-development#register-a-project) from this project root to save the private bootstrap. Run the following in the same directory.
+
+```bash
+NODE_ENV=development python3 runtime/server.py
+```
+
+In Pioneer Desktop, select the same workspace and go to **Apps**. Select **Todo (Python)** in the list to show its details. Click **Open App** in the details panel. The view shows **Todo** and **Todo is ready.** You'll add the list and form later.
+
+If the view does not open, run `pioneer dev app list` and check the connection state and any diagnostic printed beneath it. See [Local development](/develop-apps/local-development#read-the-connection-status).
+
+
+## Read the caller’s list
+
+In `runtime/server.py`, insert the data-directory setup and these helpers before `class Handler`. The execution credential authenticates Gateway. The user ID selects one file, so a caller cannot choose another user's list. A missing file means an empty list.
+
+```python runtime/server.py
+if not dev and not os.environ.get("APP_DATA"):
+    raise SystemExit("Missing APP_DATA")
+data = Path(os.environ.get("APP_DATA", ".pioneer-data"))
+data.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+def viewer(request):
+    user = header(request, "pioneer-app-user-id")
+    return user if service(request) and re.fullmatch(r"[A-Za-z0-9]{21}", user) else None
+
+def store_path(user):
+    name = hashlib.sha256(user.encode("ascii")).hexdigest()
+    return data / (name + ".json")
+
+def list_tasks(user):
+    try:
+        return json.loads(store_path(user).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+```
+In `handle_route`, insert this block just before the **Route not found** response. Return the task array as JSON.
+
+```python runtime/server.py
+        user = viewer(self)
+        if not user:
+            return send(self, 401, {"error": "Pioneer viewer required"})
+        if path == "/api/todos" and self.command == "GET":
+            return send(self, 200, list_tasks(user))
+```
+
+## Show the empty list
+
+Create `runtime/view/todo.mjs` with the request helper below, then append the mounting function from the next block. The view reads the task array on mount and again when the user clicks **Refresh**.
+
+```javascript runtime/view/todo.mjs
+async function request(url, signal) {
+  const options = { signal, credentials: 'omit' };
+  const response = await fetch(url, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'Todo request failed.');
+  return result;
+}
+```
+
+```javascript runtime/view/todo.mjs
+export function mountTodo(panel, url) {
+  panel.innerHTML = `
+    <button type="button" class="refresh">Refresh</button>
+    <p role="status"></p><ul></ul>`;
+  const status = panel.querySelector('[role=status]');
+  const list = panel.querySelector('ul');
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+
+  async function load() {
+    const tasks = await request(url('api/todos'), signal);
+    const rows = tasks.map(task => {
+      const row = document.createElement('li');
+      row.textContent = `${task.title} · ${task.dueDate} · ${task.completed ? 'Completed' : 'Open'} · ${task.id} `;
+      return row;
+    });
+    list.replaceChildren(...rows);
+    status.textContent = rows.length ? '' : 'No tasks yet.';
+  }
+
+  async function act(work) {
+    for (const button of panel.querySelectorAll('button')) button.disabled = true;
+    try {
+      await work();
+      await load();
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message;
+    } finally {
+      if (!signal.aborted) {
+        for (const button of panel.querySelectorAll('button')) button.disabled = false;
+      }
+    }
+  }
+
+  panel.querySelector('.refresh').addEventListener('click', () => void act(() => {}), { signal });
+  void act(() => {});
+
+  return () => lifetime.abort();
+}
+```
+
+## Find the scoped Pioneer view URL
+
+Append this block at the end of `runtime/view/todo.mjs`. An installed iframe uses its own view root. The top-level Dev App receives the Gateway root from Desktop. Only resolve the fixed route names used by this module.
+
+```javascript runtime/view/todo.mjs
+const panel = document.querySelector('section');
+const injected = window.parent === window ? window.__pioneerAppBaseUrl : undefined;
+const root = new URL(injected ?? './', location.href);
+const loopback = hostname => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+const devGrant = injected && location.protocol === 'http:' && root.protocol === 'http:' &&
+  loopback(location.hostname) && loopback(root.hostname) &&
+  /\/storage\/app-views\/[A-Za-z0-9_-]{43}\/$/.test(root.pathname) &&
+  !root.username && !root.password && !root.search && !root.hash;
+
+if (window.parent === window && !devGrant) {
+  panel.textContent = 'Open Todo from Pioneer Apps.';
+} else {
+  const dispose = mountTodo(panel, route => new URL(route, root).href);
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted) dispose();
+  });
+}
+```
+In `runtime/view/index.html`, replace **Todo is ready.** inside the section with **Loading tasks…** and insert the script just before `</body>`. In `runtime/server.py`, insert the module entry inside `ASSETS`, below the root document.
+
+```html runtime/view/index.html
+  <script type="module" src="./todo.mjs"></script>
+```
+
+```python runtime/server.py
+    "/todo.mjs": ("todo.mjs", "text/javascript; charset=utf-8"),
+```
+
+Stop the process with Ctrl+C and run the same start command. Reopen or reload the Todo view. The screen now reads **No tasks yet.** The **Refresh** button reads the list again.
+
+## Save a new task
+
+In `runtime/server.py`, insert these helpers before `class Handler`. Keep one writer process for the data directory. Each write replaces a file using a rename within that directory. Check the title and calendar date before assigning an ID.
+
+```python runtime/server.py
+store_lock = threading.Lock()
+
+def save(user, tasks):
+    path = store_path(user)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(tasks), encoding="utf-8")
+    temporary.replace(path)
+```
+
+```python runtime/server.py
+def create_todo(user, values):
+    title = values.get("title")
+    due_date = values.get("dueDate")
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
+        raise ValueError("Enter a title between 1 and 120 characters.")
+    if not isinstance(due_date, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", due_date):
+        raise ValueError("Enter a date in YYYY-MM-DD format.")
+    datetime.date.fromisoformat(due_date)
+    with store_lock:
+        tasks = list_tasks(user)
+        if len(tasks) >= 100:
+            raise ValueError("The list has 100 tasks.")
+        task = {"id": str(uuid.uuid4()), "title": title.strip(), "dueDate": due_date, "completed": False}
+        save(user, [*tasks, task])
+        return task
+
+def body(request):
+    raw_size = header(request, "content-length")
+    if not re.fullmatch(r"[0-9]{1,5}", raw_size) or not 1 <= int(raw_size) <= 8192:
+        raise ValueError("Expected a JSON object up to 8 KiB.")
+    value = json.loads(request.rfile.read(int(raw_size)))
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object.")
+    return value
+```
+Add the route before **Route not found**, below the existing authenticated list route.
+
+```python runtime/server.py
+        if path == "/api/todos" and self.command == "POST":
+            return send(self, 201, create_todo(user, body(self)))
+```
+
+## Add the task form
+
+In `runtime/view/todo.mjs`, add `values` as the third parameter of `request`. Insert the next block before its `fetch` call to send a JSON body when values are supplied.
+
+```javascript runtime/view/todo.mjs
+  if (values !== undefined) {
+    options.method = 'POST';
+    options.headers = { 'content-type': 'application/json' };
+    options.body = JSON.stringify(values);
+  }
+```
+Insert the following markup inside the template string for `panel.innerHTML`, before the **Refresh** button.
+
+```html runtime/view/todo.mjs
+    <form>
+      <label>Task <input name="title" maxlength="120" required></label>
+      <label>Due date <input name="dueDate" type="date" required></label>
+      <button>Add</button>
+    </form>
+```
+Insert the listener before the existing **Refresh** listener. After a successful write it reloads the array.
+
+```javascript runtime/view/todo.mjs
+  const form = panel.querySelector('form');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    void act(async () => {
+      await request(url('api/todos'), signal, values);
+      form.reset();
+    });
+  }, { signal });
+```
+
+Stop the process with Ctrl+C and run the same start command. Reopen or reload the Todo view. Enter a title and due date and click **Add**. The new row shows the title, due date, **Open** and the assigned ID. Reload to check the task is still there.
+
+## Complete a task
+
+In `runtime/server.py`, add this operation before `class Handler`. It looks for the ID only in the authenticated user’s list. Insert the second block below the route that creates a task, before **Route not found**.
+
+```python runtime/server.py
+def complete_todo(user, values):
+    with store_lock:
+        tasks = list_tasks(user)
+        for task in tasks:
+            if task["id"] == values.get("id"):
+                task["completed"] = True
+                save(user, tasks)
+                return task
+        raise ValueError("Unknown task ID.")
+```
+
+```python runtime/server.py
+        if path == "/api/complete" and self.command == "POST":
+            return send(self, 200, complete_todo(user, body(self)))
+```
+In `runtime/view/todo.mjs`, insert this block just before `return row;` to add **Complete** only to open tasks.
+
+```javascript runtime/view/todo.mjs
+      if (!task.completed) {
+        const button = document.createElement('button');
+        button.textContent = 'Complete';
+        button.dataset.task = task.id;
+        row.append(button);
+      }
+```
+Insert the click listener before the **Refresh** listener.
+
+```javascript runtime/view/todo.mjs
+  list.addEventListener('click', event => {
+    const id = event.target.dataset.task;
+    if (id) void act(() => request(url('api/complete'), signal, { id }));
+  }, { signal });
+```
+
+Stop the process with Ctrl+C and run the same start command. Reopen or reload the Todo view. Click **Complete**. The row changes to **Completed** with the same ID and date. Reload to check the completion persisted.
+
+## Describe list_todos
+
+Create `runtime/tools.json` with an array containing the listing tool. This tool reports tasks already stored for the caller.
+
+```json runtime/tools.json
+[
+  {
+    "name": "list_todos",
+    "description": "List your tasks, including completed tasks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+]
+```
+
+## Describe create_todo
+
+In `runtime/tools.json`, add a comma after the last object. Insert this object immediately before the final `]` of the array.
+
+```json runtime/tools.json
+  {
+    "name": "create_todo",
+    "description": "Create a task with a title and a local calendar date.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "required": [
+        "title",
+        "dueDate"
+      ],
+      "additionalProperties": false
+    }
+  }
+```
+
+## Describe complete_todo
+
+In `runtime/tools.json`, add a comma after the last object. Insert this object immediately before the final `]` of the array.
+
+```json runtime/tools.json
+  {
+    "name": "complete_todo",
+    "description": "Mark one task complete by ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+```
+
+## Dispatch tool calls to the existing store
+
+In `runtime/server.py`, insert this block before `class Handler`. Discovery uses the service credential. Calls also need the initiating user and agent attached by Gateway. The tool result contains the same task fields the view displays.
+
+```python runtime/server.py
+tools = json.loads(Path(__file__).with_name("tools.json").read_text(encoding="utf-8"))
+
+def invoke_tool(request, params):
+    user = viewer(request)
+    agent = header(request, "pioneer-app-agent-id")
+    if not user or not re.fullmatch(r"[A-Za-z0-9]{21}", agent):
+        raise ValueError("An admitted user and agent are required.")
+    tool = next((tool for tool in tools if tool["name"] == params.get("name")), None)
+    if tool is None:
+        raise ValueError("Unknown tool.")
+    args = params.get("arguments", {})
+    if not isinstance(args, dict) or set(args) != set(tool["inputSchema"]["required"]):
+        raise ValueError("Arguments do not match the tool.")
+    if tool["name"] == "list_todos":
+        return list_tasks(user)
+    if tool["name"] == "create_todo":
+        return create_todo(user, args)
+    return complete_todo(user, args)
+```
+
+## Answer MCP initialization and discovery
+
+Insert this handler between the tool dispatch function and `class Handler`. This example offers MCP `2025-11-25` over stateless Streamable HTTP. It handles one JSON-RPC message per POST. The initial `initialize` request can arrive without a version header. Return the version the server implements, then expect that version in the header on subsequent POSTs. Reject any explicit unsupported version with HTTP 400. Discovery uses execution authority and needs no user ID. [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) · [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#protocol-version-header)
+
+```python runtime/server.py
+def mcp(request):
+    if not service(request):
+        return send(request, 401, {"error": "Pioneer execution required"})
+    if request.headers.get_all("Origin"):
+        return send(request, 403, {"error": "Connect through Pioneer"})
+    protocol = "2025-11-25"
+    versions = request.headers.get_all("MCP-Protocol-Version", [])
+    if versions and versions != [protocol]:
+        return send(request, 400, {"error": "Unsupported MCP protocol version"})
+    if request.command != "POST":
+        request.send_response(405)
+        request.send_header("Allow", "POST")
+        request.end_headers()
+        return
+    call = body(request)
+    method = call.get("method")
+    if call.get("jsonrpc") != "2.0" or not isinstance(method, str):
+        return send(request, 400, {"jsonrpc": "2.0", "id": None, "error": {
+            "code": -32600, "message": "Invalid Request",
+        }})
+    if method != "initialize" and not versions:
+        return send(request, 400, {"error": "MCP-Protocol-Version required"})
+    if "id" not in call:
+        request.send_response(202)
+        request.end_headers()
+        return
+    envelope = {"jsonrpc": "2.0", "id": call["id"]}
+
+    def result(value):
+        return send(request, 200, {**envelope, "result": value})
+
+    params = call.get("params")
+    params = params if isinstance(params, dict) else {}
+    if method == "initialize":
+        return result({
+            "protocolVersion": protocol,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "todo", "version": "0.1.0"},
+        })
+    if method == "ping":
+        return result({})
+    if method == "tools/list":
+        return result({"tools": tools})
+    return send(request, 200, {**envelope, "error": {"code": -32601, "message": "Method not found"}})
+```
+
+## Return actual tool results
+
+In the `mcp` handler in `runtime/server.py`, insert the block just before the last `return send` that returns “Method not found”. Put the serialized record or list in the MCP text result. A user error sets `isError` on the tool result.
+
+```python runtime/server.py
+    if method == "tools/call":
+        try:
+            value = invoke_tool(request, params)
+            return result({"content": [{"type": "text", "text": json.dumps(value)}]})
+        except (ValueError, OSError) as error:
+            text = str(error) if isinstance(error, ValueError) else "Todo store unavailable."
+            return result({"isError": True, "content": [{"type": "text", "text": text}]})
+```
+
+## Mount the MCP route
+
+In the main HTTP handler in `runtime/server.py`, insert this routing line before `user = viewer(self)`. Initialization and discovery must reach the service credential check even if the request has no user ID.
+
+```python runtime/server.py
+        if path == "/api/mcp":
+            return mcp(self)
+```
+
+## Declare MCP and add the skill
+
+The backend now has `runtime/tools.json` alongside its entry point. The project root will gain `.mcp.json` and `skills/todo/SKILL.md`.
+
+Follow [Wire Todo into Pioneer](/develop-apps/agent-tools#wire-todo-into-pioneer) to create the MCP configuration and skill in this project. Restart your server and follow [Create a task from chat](/develop-apps/agent-tools#create-a-task-from-chat). Select Todo through **Add apps** before each chat message, as shown in the walkthrough. Check both tool calls for the same task ID and due date.
+
+## Use the execution Host API
+
+After the chat and view work, add the PDF route and browser button in [Render a PDF for the caller](/develop-apps/rendering#render-a-pdf-for-the-caller). Run **Check summary PDF** in a Pioneer view with Host rendering available. The response is a PDF, and the button reports its byte count. The [Host PTY](/develop-apps/host-pty) and [WebSocket](/develop-apps/http-and-websocket#websocket-upgrades) references cover streaming operations.
+
+## Package the project you built
+
+Use [Stage the Todo release](/develop-apps/packaging#stage-the-todo-release) now, with the PDF changes in place. Install the resulting `0.1.0` archive in a test workspace and follow the [installed release checks](/develop-apps/packaging#verify-the-installed-release). A fresh installation starts with a separate list. In **Apps**, select the installed entry and click **Open App**. Repeat [Create a task from chat](/develop-apps/agent-tools#create-a-task-from-chat) with the installed App selected before each message. Then click **Check summary PDF** in the installed view. If the PDF check succeeds, the installed archive includes both the browser button and its Host API route.

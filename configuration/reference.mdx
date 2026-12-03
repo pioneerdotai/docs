@@ -4,10 +4,10 @@ description: "Common Pioneer configuration keys for users and operators."
 icon: "list"
 ---
 
-This is an operator reference for the default gateway configuration. If you only use the desktop app, start with [Configuration Overview](/configuration/overview) and change these values only when you need a gateway-level setting.
+Use this operator reference to look up a Gateway setting. [Configuration Overview](/configuration/overview) shows where to apply changes. For controls available in the app, see [Desktop settings](/desktop/overview#settings).
 
 <Note>
-  Most users do not need to read this page end to end. Use it when support, automation, or a deployment guide asks for a specific setting name.
+  Look up a setting by name when configuring automation, following a deployment guide, or working with support.
 </Note>
 
 ## Top-level settings
@@ -29,8 +29,8 @@ By default, runtime home is `~/.pioneer`. On startup, the gateway creates missin
 | `install.unix_root_directory_name` | `pioneer` | Default Unix install root directory name |
 | `install.macos_root_directory_name` | `Pioneer` | Default macOS install root directory name |
 | `install.windows_root_directory_name` | `Pioneer` | Default Windows install root directory name |
-| `install.macos_background_item_name` | `Pioneer` | macOS background item display name |
-| `install.macos_associated_bundle_identifier` | `ai.pioneer.macos` | Bundle id associated with the macOS background item |
+| `install.macos_background_item_name` | `Pioneer Gateway` | macOS background item display name |
+| `install.macos_associated_bundle_identifier` | `ai.pioneer.gateway` | Bundle id associated with the macOS background item |
 
 Most users should not change install settings.
 
@@ -41,22 +41,19 @@ Most users should not change install settings.
 | `gateway.settings_version` | `1` | Gateway runtime settings schema version |
 | `gateway.settings_file_name` | `gateway-settings.toml` | Runtime settings filename under gateway home |
 | `gateway.service_name` | `com.pioneer.gateway` | OS service name |
+| `gateway.legacy_service_names` | `[]` | Prior service identifiers used for development service compatibility. |
 | `gateway.listen_addr` | `0.0.0.0:17878` | Gateway bind address |
 | `gateway.outbound_queue_capacity` | `128` | Outbound event queue capacity |
 | `gateway.trusted_proxy_peers` | `[]` | Immediate proxy IPs whose single replacement `Forwarded` or `X-Forwarded-For` client address may be trusted. Keep empty for direct and LAN use. |
 | `gateway.keepawake` | `false` | Keep the gateway process awake when supported by the host platform |
 | `gateway.telemetry.enabled` | `true` | Enable the gateway's consent-gated OTLP metrics and traces export. |
-| `gateway.preflight_model` | `thread` | Provider/model used for the internal turn preflight planner. `thread` means the current thread model. |
 
 Local-only example:
 
 ```toml
 [gateway]
 listen_addr = "127.0.0.1:17878"
-preflight_model = "thread"
 ```
-
-The desktop app exposes this as **Settings > General > Preflight model**. Use `gateway.preflight_model` for new configuration. Legacy memory active-recall model settings are migrated to this general preflight model setting when no explicit preflight model is present.
 
 ## Telemetry settings
 
@@ -68,7 +65,7 @@ Gateway telemetry uses OTLP/HTTP endpoints for metrics and traces. The app-confi
 | `gateway.telemetry.otlp_metrics_endpoint` | `https://telemetry.getpioneer.dev/v1/metrics` | OTLP/HTTP endpoint for metrics. |
 | `gateway.telemetry.otlp_traces_endpoint` | `https://telemetry.getpioneer.dev/v1/traces` | OTLP/HTTP endpoint for traces. |
 | `gateway.telemetry.export_interval_ms` | `30000` | Interval between export attempts. |
-| `gateway.telemetry.export_timeout_ms` | `3000` | Maximum time allowed for one export attempt. |
+| `gateway.telemetry.export_timeout_ms` | `15000` | Maximum time allowed for one export attempt. |
 
 Telemetry credentials stay on the gateway side. A client receives status and diagnostics through the normal observability surfaces, not through exported credentials.
 
@@ -78,8 +75,7 @@ Telemetry credentials stay on the gateway side. A client receives status and dia
 | --- | --- | --- |
 | `gateway.tasks.review.enabled` | `true` | Enable task result review runtime. |
 | `gateway.tasks.review.allow_task_create_review_policy` | `false` | Allow callers to override review policy directly in `task/create`. |
-| `gateway.tasks.review.default_parent_review_for_immediate_attached_agent_tasks` | `true` | Require parent-agent review for immediate attached agent tasks. |
-| `gateway.tasks.review.default_max_revision_rounds` | `5` | Default number of revision turns a parent can request. |
+| `gateway.tasks.review.default_max_revision_rounds` | unset | Optional cap on revision turns. Omission allows unlimited revisions for tasks with review enabled. |
 | `gateway.tasks.review.auto_accept_after_seconds` | `300` | Auto-accept candidates that stay in review too long. Set to `0` to disable timeout auto-accept. |
 
 Example:
@@ -88,12 +84,10 @@ Example:
 [gateway.tasks.review]
 enabled = true
 allow_task_create_review_policy = false
-default_parent_review_for_immediate_attached_agent_tasks = true
-default_max_revision_rounds = 5
 auto_accept_after_seconds = 300
 ```
 
-Immediate attached subagent tasks use parent-agent review by default. Scheduled or detached work should not depend on a live parent turn and may be finalized automatically according to task policy.
+Task creation can explicitly require review where the caller and entry point are permitted to configure it. Eligible legacy review policies can use timeout acceptance. Mandatory review waits for a decision.
 
 ## Self-improvement settings
 
@@ -169,15 +163,11 @@ Provider transport timeouts are configured separately under `[gateway.provider]`
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `gateway.memory.enabled` | `true` | Enable durable agent memory runtime. |
-| `gateway.memory.capsules_dir` | `memory/capsules` | Memvid capsule directory under runtime home. |
 | `gateway.memory.allow_global_user_by_default` | `true` | Include global user memories in ordinary turn scopes. |
 | `gateway.memory.allow_global_agent_by_default` | `false` | Include global agent memories by default. |
-| `gateway.memory.deterministic_recall_enabled` | `true` | Enable bounded deterministic pre-turn recall. |
-| `gateway.memory.active_recall_enabled` | `true` | Enable extra read-only active recall planning for context-heavy turns. |
-| `gateway.memory.tools_enabled` | `true` | Register memory tools for capable agent-mode providers when policy allows; actual visibility is selected by preflight or `request_tools`. |
+| `gateway.memory.tools_enabled` | `true` | Register memory tools for capable agent-mode providers when policy allows; actual visibility is selected by `request_tools`. |
 | `gateway.memory.proactive_writes_enabled` | `true` | Allow post-turn extraction to write high-confidence durable facts through the quality gate. |
-| `gateway.memory.background_extraction_enabled` | `true` | Run post-turn extraction through background hook execution instead of blocking the user turn. |
-| `gateway.memory.active_recall_model` | `thread` | Provider/model selector for active recall planning when configured at app-config level. `thread` means the current thread model. |
+| `gateway.memory.background_extraction_enabled` | `true` | Run post-turn extraction in a background hook so the user turn can finish. |
 | `gateway.memory.proactive_writes_model` | `thread` | Provider/model selector for post-turn extraction. `thread` means the current thread model. |
 | `gateway.memory.debug_trace_enabled` | `false` | Enable memory debug traces in local diagnostic surfaces. |
 | `gateway.memory.strict_diagnostics_enabled` | `false` | Enable stricter developer diagnostics without bypassing memory policy or quality gates. |
@@ -187,27 +177,21 @@ Example:
 ```toml
 [gateway.memory]
 enabled = true
-capsules_dir = "memory/capsules"
 allow_global_user_by_default = true
 allow_global_agent_by_default = false
-deterministic_recall_enabled = true
-active_recall_enabled = true
 tools_enabled = true
 proactive_writes_enabled = true
 background_extraction_enabled = true
-active_recall_model = "thread"
 proactive_writes_model = "thread"
 debug_trace_enabled = false
 strict_diagnostics_enabled = false
 ```
 
-`capsules_dir` is resolved under runtime home. Pioneer rejects empty paths, absolute paths, `..`, and other unsafe runtime-home escapes.
-
-The desktop app does not own these settings. It reads and updates gateway-owned runtime settings through the settings API. That is what lets the same desktop app connect to a different gateway and show that gateway's actual memory configuration.
+Desktop reads and updates memory settings through the connected gateway's settings API. Switching gateways shows the memory configuration for the new connection.
 
 ## Thread episodic context settings
 
-Thread episodic context is the searchable conversation-history layer. It is separate from durable memory. Durable memory stores selected facts and project decisions. Thread episodic context indexes visible conversation snippets so Pioneer can recall old discussion fragments when a future turn needs them.
+Thread episodic context indexes visible conversation snippets for later search. Durable memory stores selected facts and project decisions in a separate store.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -219,7 +203,6 @@ Thread episodic context is the searchable conversation-history layer. It is sepa
 | `gateway.thread_episodic.max_hit_chars` | `1200` | Maximum characters taken from a single recalled hit. |
 | `gateway.thread_episodic.default_max_candidates` | `32` | Default number of candidate search hits considered before final filtering. |
 | `gateway.thread_episodic.max_candidate_work` | `128` | Upper work bound for candidate processing. |
-| `gateway.thread_episodic.max_segments` | `16` | Maximum memvid capsule segments per workspace/thread context surface. |
 | `gateway.thread_episodic.min_relevancy` | `0.25` | Minimum relevance threshold for recalled candidates. |
 | `gateway.thread_episodic.min_results` | `1` | Minimum desired results when recall is allowed. |
 | `gateway.thread_episodic.snippet_chars` | `360` | Default compact snippet size for prompt display. |
@@ -227,7 +210,6 @@ Thread episodic context is the searchable conversation-history layer. It is sepa
 | `gateway.thread_episodic.retry_base_delay_secs` | `30` | First retry delay for failed index jobs. |
 | `gateway.thread_episodic.retry_max_delay_secs` | `900` | Maximum retry delay for index jobs. |
 | `gateway.thread_episodic.max_attempts` | `5` | Maximum attempts before an index job is considered failed. |
-| `gateway.thread_episodic.near_capacity_percent` | `85.0` | Diagnostic threshold for near-capacity memvid capsules. |
 
 ### Vector search
 
@@ -236,7 +218,7 @@ Vector search is an opt-in projection for thread episodic context. It keeps embe
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `gateway.thread_episodic.vector_search.enabled` | `false` | Enable semantic/vector search for the thread episodic projection. |
-| `gateway.thread_episodic.vector_search.provider` | unset | Embedding provider: `openai`, `openrouter`, or `local`. |
+| `gateway.thread_episodic.vector_search.provider` | unset | Embedding provider: `openai`, `openrouter`, `vercel-ai-gateway`, or `local`. |
 | `gateway.thread_episodic.vector_search.model` | unset | Selected embedding model id. |
 | `gateway.thread_episodic.vector_search.local_model` | unset | Local embedding model selection retained for the local provider. |
 | `gateway.thread_episodic.vector_search.embedding_normalized` | `true` | Normalize embeddings before storage and search. |
@@ -254,7 +236,6 @@ max_prompt_chars = 12000
 max_hit_chars = 1200
 default_max_candidates = 32
 max_candidate_work = 128
-max_segments = 16
 min_relevancy = 0.25
 min_results = 1
 snippet_chars = 360
@@ -262,7 +243,6 @@ index_batch_limit = 16
 retry_base_delay_secs = 30
 retry_max_delay_secs = 900
 max_attempts = 5
-near_capacity_percent = 85.0
 
 [gateway.thread_episodic.vector_search]
 enabled = false
@@ -275,8 +255,8 @@ Use the public settings API for user-facing runtime changes. App config is for d
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.thread.default_model` | `google/gemini-3-flash-preview` | Default model ID |
-| `gateway.thread.default_model_provider` | `openrouter` | Default provider name |
+| `gateway.thread.default_model` | unset | Optional fallback model ID |
+| `gateway.thread.default_model_provider` | unset | Optional fallback model provider |
 | `gateway.thread.summary_model` | unset | Optional model ID for thread-summary generation. When unset, use the thread's model. |
 | `gateway.thread.summary_model_provider` | unset | Optional provider for thread-summary generation. When unset, use the thread's provider. |
 | `gateway.thread.title_model` | unset | Optional model ID for thread-title generation. When unset, use the thread's model. |
@@ -284,7 +264,7 @@ Use the public settings API for user-facing runtime changes. App config is for d
 | `gateway.thread.max_context_tokens` | `128000` | Context budget |
 | `gateway.thread.response_reserve_tokens` | `16000` | Reserved response budget |
 
-You can override these if you want new threads to start with a different default model.
+Explicit model choices persist for the thread. A workspace can set its own default model.
 
 ## Web tool settings
 
@@ -321,7 +301,7 @@ These limits help stop runaway loops. Permission modes and sandbox/resource poli
 
 ## Execution window limits
 
-Execution windows bound long agent turns in smaller windows and also keep total-turn limits.
+Execution windows limit how much work an agent can do at once during a long turn. The limits for the whole turn still apply.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -339,29 +319,9 @@ Execution windows bound long agent turns in smaller windows and also keep total-
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.tools.computer_use.artifacts_subdir` | `tools/computer_use` | Where computer-use artifacts are stored under runtime home |
-| `gateway.tools.computer_use.retention_hours` | `24` | Artifact retention |
-| `gateway.tools.computer_use.max_total_bytes` | `1073741824` | Maximum total computer-use artifact bytes retained. |
-| `gateway.tools.computer_use.run_max_steps_default` | `300` | Default maximum steps per computer-use run |
-| `gateway.tools.computer_use.snapshot_transport_max_bytes` | `8388608` | Maximum snapshot payload size transported to the model. |
-| `gateway.tools.computer_use.snapshot_transport_max_side_px` | `1280` | Maximum snapshot side length after transport scaling. |
-| `gateway.tools.computer_use.snapshot_transport_min_side_px` | `320` | Minimum useful snapshot side length. |
-| `gateway.tools.computer_use.snapshot_downscale_factor` | `0.85` | Downscale factor used during snapshot reduction. |
-| `gateway.tools.computer_use.accessibility_tree_max_depth` | `6` | Maximum accessibility tree depth. |
-| `gateway.tools.computer_use.accessibility_tree_max_nodes` | `200` | Maximum accessibility nodes serialized. |
-| `gateway.tools.computer_use.accessibility_tree_max_serialized_bytes` | `196608` | Maximum serialized accessibility tree size. |
-| `gateway.tools.computer_use.accessibility_tree_text_max_chars` | `160` | Maximum text kept per accessibility node. |
-| `gateway.tools.computer_use.semantic_action_timeout_ms` | `30000` | Timeout for semantic computer-use actions. |
-| `gateway.tools.computer_use.app_activation_timeout_ms` | `5000` | Timeout for activating a target app. |
-| `gateway.tools.computer_use.input_simulation_enabled` | `true` | Allow mouse/keyboard input simulation. |
-| `gateway.tools.computer_use.launch_if_missing_default` | `false` | Default for launching missing apps when requested. |
-| `gateway.tools.computer_use.allowed_launch_commands` | `[]` | Optional allowlist for explicit launch commands. |
-| `gateway.tools.computer_use.preflight_screenshot_probe_enabled` | `true` | Capture a preflight screenshot probe before runs. |
-| `gateway.tools.computer_use.max_consecutive_same_snapshot_hash` | `6` | Stop after repeated identical snapshots. |
-| `gateway.tools.computer_use.max_consecutive_same_action_signature` | `8` | Stop after repeated identical action signatures. |
-| `gateway.tools.computer_use.max_consecutive_no_progress_steps` | `4` | Stop after repeated no-progress steps. |
-| `gateway.tools.computer_use.max_recovery_attempts_per_step` | `2` | Recovery attempts allowed for one step. |
-| `gateway.tools.computer_use.max_recovery_attempts_per_run` | `12` | Recovery attempts allowed for one run. |
+| `gateway.tools.computer_use.max_total_bytes` | `1073741824` | Limit for retained computer-use artifact bytes. |
+
+Tool availability also depends on the installed Gateway build and host permissions. See [Installation](/getting-started/installation) and [Tools](/architecture/tools).
 
 ## Skills settings
 
@@ -439,12 +399,13 @@ When `gateway.cli_agent_runtimes` contains instances, those instances replace th
 
 ## Voice settings
 
-Voice configuration controls the gateway-side transcription runtime. Microphone capture remains a client concern. The current provider is `local`; `buffered_gateway_session` is the default transcription strategy, while `experimental_streaming` is available for adapters that support it.
+Voice configuration controls the gateway-side transcription runtime. Microphone capture remains a client concern. The current provider is `local`. `transcribe_while_recording` selects incremental or finalized-audio processing.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `gateway.voice.models_dir` | `models/voice` | Model directory under gateway runtime home. The path must stay inside runtime home. |
-| `gateway.voice.transcription_strategy` | `buffered_gateway_session` | Gateway transcription flow. |
+| `gateway.voice.transcription_strategy` | `buffered_gateway_session` | Compatibility field. Use `transcribe_while_recording` to select the pipeline. |
+| `gateway.voice.transcribe_while_recording` | `true` | Process audio incrementally during capture. Set to false to process finalized audio. |
 | `gateway.voice.enabled` | `false` | Enable voice input when a provider and model are ready. |
 | `gateway.voice.provider` | unset | Transcription provider. The current supported value is `local`. |
 | `gateway.voice.model` | unset | Local transcription model id. |
@@ -515,12 +476,33 @@ Provider attachment settings control files, URLs, upload registry behavior, and 
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `gateway.database.file_name` | `gateway.db` | Database filename under runtime home |
-| `gateway.database.max_connections` | `1` | SQLite connection count |
-| `gateway.database.connect_timeout_ms` | `5000` | SQLite connection timeout |
-| `gateway.database.acquire_timeout_ms` | `30000` | SQLite pool acquire timeout |
-| `gateway.database.idle_timeout_ms` | `30000` | SQLite idle connection timeout |
-| `gateway.database.sqlx_logging` | `false` | Enable SQLx query logging |
+| `gateway.database.development_url` | unset | Development-only PostgreSQL endpoint override. |
+| `gateway.database.max_connections` | `4` | Requested capacity per PostgreSQL pool, with a runtime minimum of four. |
+| `gateway.database.connect_timeout_ms` | `5000` | PostgreSQL connection timeout. |
+| `gateway.database.acquire_timeout_ms` | `30000` | PostgreSQL pool connection acquisition timeout. |
+| `gateway.database.idle_timeout_ms` | `30000` | PostgreSQL pool idle timeout. |
+| `gateway.database.sqlx_logging` | `false` | Must remain disabled for Gateway PostgreSQL. |
+
+The reader and writer have separate pools. See [Database settings](/configuration/overview#database-settings) for `DATABASE_URL` and [Persistence Layer](/architecture/persistence) for scheduling and transaction rules.
+
+## Thread activity, outbound transport, and calls
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `gateway.thread.recent_window_hours` | `48` | Time window used for Recent thread membership. |
+| `gateway.context_compaction.hot_conversation_window_secs` | `86400` | Hot conversation window used by native history preparation. |
+| `gateway.outbound.payload_bytes` | `67108864` | Per-connection queued and writer-held payload byte budget. |
+| `gateway.outbound.reserved_payload_bytes` | `16777216` | Portion reserved for replies and control messages. |
+| `gateway.outbound.write_timeout_ms` | `30000` | Socket write deadline. |
+| `gateway.app_idle_timeout_secs` | `1800` | Idle timeout for managed Apps with automatic unload enabled. |
+| `gateway.calls.enabled` | `true` | Enables thread calling. |
+| `gateway.calls.livekit_executable` | unset | Optional LiveKit executable path override. |
+| `gateway.calls.signaling_url` | unset | Optional signaling URL override. |
+| `gateway.calls.relay_media` | `false` | Enables relay media configuration when supported. |
+| `gateway.calls.livekit_http_port` | `0` | Local LiveKit HTTP port. Zero selects an available port. |
+| `gateway.calls.livekit_udp_port` | `7882` | LiveKit UDP media port. |
+| `gateway.calls.livekit_node_ip` | unset | Optional IP address advertised by the local LiveKit instance. |
+| `desktop.mcp_oauth.callback_port` | `37643` | Desktop OAuth loopback callback port. |
 
 ## Gateway runtime settings file
 
@@ -565,7 +547,6 @@ The public credential flow is device activation followed by short-lived access c
 | `desktop.gateway.ws_reconnect_jitter_percent` | `20` | Reconnect jitter percentage |
 | `desktop.gateway.registry_file_name` | `gateway-registry.toml` | Desktop gateway registry file |
 | `desktop.gateway.local_gateway_id` | `local` | Reserved id for the desktop-managed local gateway |
-| `desktop.gateway.registry_version` | `1` | Desktop gateway registry schema version |
 
 ## Further reading
 

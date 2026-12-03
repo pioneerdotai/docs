@@ -1,88 +1,44 @@
 ---
-title: "Providers Overview"
-description: "Connect Pioneer to cloud, local, OpenAI-compatible, and CLI-backed model sources."
+title: "Connect a Model Provider"
+description: "Set up an AI model and choose it in a Pioneer conversation."
 icon: "brain"
 ---
 
-Pioneer needs a model source before it can answer in threads or run model-backed tasks. That source can be a cloud API, a local model runtime, or an OpenAI-compatible endpoint.
-
-CLI-backed agent runtimes are configured separately from ordinary API providers because they run through their own process and session workflow on the gateway host.
-
-Provider setup follows the same flow for each provider. Connect the desktop app to the gateway, open **Providers** from the bottom bar, choose a provider type, enter its credentials or endpoint details, save it, and select a model in a thread.
-
-Provider configuration belongs to the current workspace on the gateway, not to the desktop app. The gateway's secret store holds API keys and tokens. If you configure a provider in `Default Workspace` and switch to `Client A`, configure that provider again for `Client A`. A different gateway has its own provider configuration.
-
-<Note>
-  Provider requests are made by the gateway host. A remote gateway needs network access to the provider even if your desktop computer already has access.
-</Note>
+A **provider** supplies the AI models Pioneer can use. If your workspace already has a working model, choose it from the composer. To set up a new connection, use Desktop with an account that can manage providers.
 
 ## General connection flow
 
-Use this flow for any supported provider:
+1. Select the Gateway and workspace where you want to use the model.
+2. Click the bot icon in the bottom bar to open **Providers**. Use **API Providers** for services Pioneer calls directly. Use **CLI Providers** for a supported agent program that runs on the Gateway host.
+3. For an API provider, select its name and fill in the requested fields. For example, OpenAI uses an API key, while a local server can require its address. Use **Save** for the API form and check **Connected**. [Find the setup for your provider](/providers/others).
+4. Open a thread, choose the provider and model in the composer, and send a short test in **Ask**. On Mobile, the model selector uses sources already available to your workspace.
 
-<Steps>
-  <Step title="Choose the gateway and workspace">
-    Connect the desktop app to the gateway and switch to the workspace that should own this provider configuration.
-  </Step>
-  <Step title="Open Providers">
-    Click the providers icon in the bottom bar to open **Providers**.
-  </Step>
-  <Step title="Add the provider">
-    Choose the provider type and enter the required key, endpoint, region, deployment, or local runtime address.
-  </Step>
-  <Step title="Save in the workspace">
-    Save the provider configuration and confirm it appears for the current workspace.
-  </Step>
-  <Step title="Test with a thread">
-    Create a thread, select the provider and model, and send a short test message.
-  </Step>
-</Steps>
+A subscription to a provider's chat app may be separate from its API access. Use the credentials for the connection you are setting up. Keep keys out of the conversation.
 
-Some providers can list models automatically. Others require you to enter the exact model ID. If model listing does not work, copy the model ID from the provider dashboard or runtime and test it with a small prompt.
+## Replace a key or disconnect a provider
 
-When a listed model exposes reasoning controls, Pioneer can show a reasoning effort selector next to the model selection. Changing effort affects the next turn that uses that model selection. If the model does not advertise reasoning effort options, the selector is hidden and Pioneer sends the turn without an explicit effort value.
+In the workspace where you configured the provider, open **Providers > Connected** and select it. Save new credentials to replace the old ones, or choose **Remove key** to remove its saved access where offered. Before removing access, check whether any [scheduled tasks](/tasks/scheduling) still use that model. After replacing a key, send a short test in a thread to confirm the new key works.
+
+## Connect through a proxy
+
+Open the API provider's configuration in the workspace that uses it. Enter the address your administrator gave you in **Proxy URL**, then choose **Save** and send a short test. To replace it, reopen the form, edit the address, and save. To remove an existing proxy, wait for the saved field to load, clear it, and save. Keep credentials inside the provider form.
+
+This controls requests for that API provider in this workspace. [CLI Providers](/providers/others#cli-agent-runtimes) has a separate field for each runtime instance. **Settings > General > Model catalog** controls how the Gateway refreshes public model metadata.
 
 ## Supported providers
 
-Pioneer supports dedicated provider integrations, local runtimes, OpenAI-compatible endpoints, and separate CLI agent runtimes.
+Pioneer lists available API adapters and configured CLI sources in Desktop. [Provider types and examples](/providers/others) explains the choices. A **Local** option for speech recognition or memory search serves that feature. A local chat model needs a model runtime such as Ollama.
 
-| Provider type | Supported providers |
-| --- | --- |
-| Direct cloud providers | Anthropic, OpenAI, Google Gemini, OpenRouter, Azure OpenAI, AWS Bedrock, Copilot, GLM, Telnyx |
-| Local runtimes | Ollama |
-| Built-in local services | `Local` for gateway-local voice transcription and memory embeddings; it is not a chat provider |
-| OpenAI-compatible hosted providers | Groq, Mistral, xAI, DeepSeek, Together, Fireworks, Novita, Perplexity, Cohere, Venice, Cerebras, SambaNova, Hyperbolic, DeepInfra, Hugging Face, AI21, Reka, Baseten, Nscale, Anyscale, Nebius, Friendli, Lepton, SiliconFlow, AIHubMix, Astrai, StepFun, Baichuan, Yi, Hunyuan, OVHcloud, NVIDIA NIM, Synthetic, Doubao, Qianfan |
-| OpenAI-compatible local servers | LM Studio, llama.cpp, SGLang, vLLM, Osaurus, LiteLLM |
-| CLI-backed model sources | Codex CLI, Claude Code, and other configured CLI workflows installed on the gateway host |
+## Model context and service mode
 
-Use [Supported Providers](/providers/others) when you need the broader compatibility list. Use [CLI Runtime API](/protocol/cli-runtime) only when you are building or debugging CLI-backed model selection.
+Some models offer reasoning effort, **Context window**, or **Service tier** in the picker. Start with the model's default effort. Higher effort may take longer. If offered, choose **Auto** for the context window and **Standard** for the service tier to use the standard options. Recheck these choices after changing models. The same options may be unavailable on another provider.
 
 ## Choosing a provider
 
-Start with a provider you already have access to. Use your organization's cloud account when it manages one, a local runtime when the gateway host provides it, or a router when you want several models behind one integration.
+Choose a source you already have permission to use. When you need images, documents, tools, or an unattended task, first test the specific model with that kind of request. Check the service's costs and how it handles your inputs before sending sensitive work.
 
-Model sources differ in tool support and operational behavior. Before using one for tool-heavy or scheduled work, confirm access, supported tool features, authentication, context size, cost, and latency.
-
-For models with reasoning controls, start with the provider's default effort unless you know the tradeoff you want. Higher effort can improve harder reasoning tasks, but it may also increase latency or cost depending on the provider.
-
-<AccordionGroup>
-  <Accordion title="The provider does not appear in a thread">
-    Make sure you configured it in the same workspace and gateway you are currently using.
-  </Accordion>
-  <Accordion title="Model listing fails">
-    Try entering a model ID manually. Some providers do not expose model listing in a way Pioneer can use.
-  </Accordion>
-  <Accordion title="Authentication fails">
-    Check the key, token scope, account status, endpoint, region, deployment name, and gateway environment.
-  </Accordion>
-  <Accordion title="A remote gateway cannot call the provider">
-    Check network access, proxy settings, firewall rules, and DNS from the gateway machine.
-  </Accordion>
-</AccordionGroup>
+If the model doesn't appear, confirm you're in the workspace where it is configured and refresh the provider list. If the reply says access was denied, check the key and whether it has access to that model. When the Gateway is remote, the provider endpoint must be reachable **from the Gateway host**. If the provider runs on your computer, configure an address the remote Gateway can reach.
 
 ## Further reading
 
-- [Providers Architecture](/architecture/providers) explains provider adapters, model discovery, streaming, and attachments.
-- [Secret Storage](/architecture/secrets) explains where provider keys are stored.
-- [Gateway Architecture](/architecture/gateway) explains why provider calls happen from the gateway host.
-- [CLI Runtime API](/protocol/cli-runtime) explains runtime-backed model sources, login, proxies, and capability-driven availability.
+[Choose a provider type and configure its connection](/providers/others).

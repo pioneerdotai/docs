@@ -1,0 +1,49 @@
+---
+title: "Package installation"
+description: "Follow App archives through upload, validation, fingerprinting, workspace publication, updates, and removal."
+---
+
+Installation starts with a release archive on a client's filesystem. Desktop or Mobile sends it to the selected Gateway using the resumable package upload flow. Gateway prepares the immutable upload before it can become workspace state. [Apps API](/protocol/apps/lifecycle) lists the protocol methods and request fields.
+
+## Package selection
+
+The `apps` crate parses `app.json` before materializing the package. A selection plan names regular files and directory subtrees from it. Ancestor directories are admitted to make those paths reachable. The archive must contain the declared files and types. Stray members, unsupported entry types, and unsafe paths fail validation.
+
+The plan covers the artwork and translations, a skill tree, MCP config and any helper files, and the runtime and per-architecture artifact trees. Artwork is decoded before Gateway publishes an image reference. Native skill and MCP parsers produce component entries and diagnostics. App validation also checks archive limits, the executable type and mode, and the canonical artifact digests.
+
+For a Dev App, Gateway captures only the authored files selected by the source plan. The running project still serves its own dynamic files. For an installed runtime, Gateway materializes the portable tree and the payload for the selected Linux architecture. Unused architecture payloads need not remain on the host.
+
+## Preview and commit
+
+The upload handlers are in `crates/gateway/src/message/package_delivery/upload.rs`. The loader maps the authored App into a package plan in `crates/gateway/src/message/packages/package_plan.rs`. Follow that plan into `packages/lifecycle.rs` to locate the transition that records pending work and the later publication step.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant P as Package storage
+    participant D as Workspace database
+    C->>G: Upload archive and finish
+    C->>G: apps/preview with upload ID
+    G->>P: Validate selected files and fingerprint the plan
+    G-->>C: Preview, diagnostics, fingerprint
+    C->>G: apps/install with preview fingerprint
+    G->>D: Record installation and reconciliation work
+    G->>P: Publish package tree
+    G->>D: Reconcile and publish components
+    G-->>C: App state and apps/changed
+```
+
+The preview fingerprint identifies the validated package. A release upload ID and its scoped fingerprint must still match when the install or update is committed. A preview is an inspection result. Native component authority comes from the admitted installation and its current component links.
+
+The lifecycle coordinator serializes writes to an installation. It records pending work and uses the same skill and MCP write paths as the native features, with owner links back to the App. Installation and component records show which steps finished. Retry and continue operations pick up from those records. Metadata projected in the App list can omit capabilities the current viewer may not see.
+
+## Update or remove an installation
+
+An update preview includes the App ID and expected revision. Gateway compares the proposed and installed component identities and content, identifies added, changed, reset, and removed components, and flags MCP authorization changes conservatively. It reports when supporting files outside those components changed. The client confirms that plan against the expected revision and fingerprint.
+
+Before replacing the published package, the coordinator stops the old execution when required and waits for cleanup. The replacement uses the same App installation and data path. Enabled status and component policy live in Gateway, while the manifest supplies authored capabilities and runtime settings. Package revision and execution identity change independently.
+
+Removing an App revokes affected view and execution authority and reconciles removal of owned components. The caller chooses whether to purge the managed data directory. Dev App removal always purges Gateway-managed data for that connection. Source project files belong to the development filesystem.
+
+See [App manifest](/develop-apps/manifest) for fields and [App runtime](/architecture/apps/runtime) for what happens after an installation can run.

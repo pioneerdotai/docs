@@ -5,7 +5,7 @@ description: "Skill installation, validation, policy, prompt resolution, and run
 
 Skills are installed instruction/tool packages compatible with the Agent Skills style of `SKILL.md` packages. Pioneer parses the skill contract, validates it, installs it into managed roots, resolves active skills per turn, and can expose skill runtime tools to the model.
 
-Skills turn reusable instructions into a managed runtime feature. A skill can contain only instructions, but Pioneer also tracks its provenance, validation, dependencies, trust level, policy, prompt behavior, and optional tools.
+Even a skill that contains only instructions has a source, validation results, dependencies, a trust level, and a policy. Pioneer also tracks its prompt behavior and any tools it supplies.
 
 <Note>
   Skills and MCP both add capabilities to the agent, but they solve different problems. Skills package instructions and optional runtime tools. MCP connects Pioneer to external tool servers. Both eventually materialize through the tool runtime when they expose callable tools.
@@ -13,7 +13,7 @@ Skills turn reusable instructions into a managed runtime feature. A skill can co
 
 ## Why this layer exists
 
-Without a skills layer, specialized workflows would be copied into the main prompt or hardcoded into tools. Pioneer instead provides a lifecycle for installing, inspecting, validating, trusting, enabling, disabling, and auditing capability packages.
+The skills layer lets developers package specialized workflows separately from the main prompt and tool code. It handles installation, inspection, validation, trust, and auditing. Operators can enable or disable an installed package.
 
 The skills layer keeps that lifecycle out of the agent loop. The agent only needs resolved skills for the current turn and dynamic tools that passed policy. Installation, upload, dependency checks, security scans, catalog loading, and trust decisions happen before the agent sees anything.
 
@@ -33,7 +33,7 @@ The skills layer keeps that lifecycle out of the agent loop. The agent only need
 
 The catalog treats a skill's stable `SkillId` as its identity, separate from its display name, source path, or current pack membership. A skill can then be renamed, moved between sources, or transferred to another owner without losing installed policies, bindings, or history. The installer backfills identity for older records before normal lifecycle operations continue.
 
-A skill pack is an installation and lifecycle boundary for multiple skills. Pack install, update, and uninstall are coordinated as atomic operations. The catalog projects pack membership while preserving the identity and policy of retained members; removed members are removed deliberately rather than being silently replaced by same-named skills from the new source. The composer can resolve a complete pack or an individual member into explicit turn capabilities.
+A skill pack groups skills for installation, updates, and removal. Each operation is atomic. The catalog records pack membership and keeps the identity and policy of each retained skill. If an update removes a skill, a same-named skill in the new source cannot silently take its place. The composer can resolve a complete pack or an individual member into explicit turn capabilities.
 
 ## Installation
 
@@ -65,28 +65,20 @@ Read `references/checklist.md` before reviewing code.
 
 Pioneer parses an Agent Skills-compatible contract plus Pioneer runtime extensions. For native Pioneer skills, identity and behavior fields belong in `SKILL.md` YAML frontmatter. `_meta.json` is a compatibility sidecar for imported OpenClaw-style or registry-style packages, not the preferred native authoring format.
 
-At parse time, `SKILL.md` must exist, the body must not be empty, and the skill must have a `slug`. Native packages should provide that slug in frontmatter. Imported compatibility packages may provide it through `_meta.json`. Agent Skills strict conformance also requires `name` and `description`; Pioneer can still parse fallback values, but validation will report strict conformance issues.
+The parser requires a non-empty body and a slug that remains non-empty after normalization. It can derive the slug from the package directory.
 
 ### Supported frontmatter
 
-| Field | Status | Type | Default / precedence | Semantics |
-|---|---|---|---|---|
-| `name` | Native required by convention; strict-required | string | `_meta.json.displayName`, then `slug` if frontmatter is missing | Human-facing name. Native skills should set it in frontmatter. |
-| `slug` | Required to parse | string | `_meta.json.slug` overrides frontmatter | Normalized to lowercase hyphen form and stored with owner as `owner/slug`. |
-| `owner` | Optional | string | `_meta.json.owner` or `_meta.json.ownerId`, then frontmatter, then nested source path, then `pioneer` | Namespace for the qualified slug. |
-| `description` | Native required by convention; strict-required | string | First non-empty body line if missing | Skill summary and trigger description. |
-| `license` | Optional | string | None | Optional license string. |
-| `compatibility` | Optional | string | None | Optional compatibility note. Strict profile requires 1..=500 characters when provided. |
-| `version` | Optional | string | `_meta.json.version`, then `_meta.json.latest.version`, then frontmatter | Version hint. Native skills should set it in frontmatter. |
-| `user-invocable` | Optional | boolean | `true` | Controls whether the skill can be selected explicitly. |
-| `disable-model-invocation` | Optional | boolean | `false` | Prevents automatic model-side invocation when set. |
-| `paths` | Optional | string or list of strings | Empty list | Path match rules used by the resolver. |
-| `allowed-tools` | Optional | string or list of strings | Empty list | Agent Skills tool allowlist hint. Pioneer accepts both forms, but strict Agent Skills requires a space-separated string. |
-| `dependencies` | Optional | object | Empty dependency set | Dependency checks for environment variables, binaries, commands, config keys, MCP servers, and API keys. |
-| `metadata` | Optional | object or JSON-object string | `{}` | Raw metadata retained in the compiled definition. Pioneer recognizes `openclaw` and `clawdbot` namespaces. |
-| `runtime` | Optional | object | No runtime tools | Dynamic runtime tool declarations. |
+| Field | How Pioneer uses it |
+| --- | --- |
+| `slug` | Uses the identity override, then frontmatter, then the parent directory name. For example, `Folder_Name/SKILL.md` can yield `folder-name` without an authored slug. |
+| `owner` | Uses the identity override or frontmatter. The owner can be absent, including in the directory example above. |
+| `name`, `description` | Supply the display name and summary. The name falls back to the display-name override and then the slug. The description can fall back to the body. Strict conformance is checked separately. |
+| `user-invocable` | Defaults to `true`. It gates the fallback implicit branch of native resolution. A matching explicit capability takes the explicit branch, subject to the other eligibility checks. |
+| `disable-model-invocation` | Defaults to `false`. When set, it blocks path and implicit activation. |
+| `paths`, `implicit-invocation`, `catalog-hide` | Control path matching, invocation policy and how a selected skill is presented in turn context. See [Turn resolution](#turn-resolution). |
 
-Unknown frontmatter keys are ignored by the parser unless they are inside a typed section such as `runtime.tools.output_policy`, where serde validation rejects unknown policy fields.
+Composer selectability is a separate client decision. `skill_is_user_selectable` in `crates/client/src/skills/catalog.rs` checks package ownership and whether implicit invocation is editable. The native resolver evaluates the submitted capability against the catalog and its eligibility checks.
 
 ### Dependencies
 
@@ -119,7 +111,7 @@ If `_meta.json` exists beside `SKILL.md`, Pioneer reads only these fields:
 | `latest.version` | Fallback version hint. |
 | `displayName` | Fallback display name when frontmatter `name` is missing. |
 
-Sidecar identity fields take precedence over frontmatter identity fields. Imported registry metadata can therefore stabilize package identity without rewriting `SKILL.md`. Native packages should avoid `_meta.json` unless they intentionally need compatibility overrides.
+Sidecar identity overrides can take precedence over the frontmatter slug and owner. Imported registry metadata can therefore stabilize package identity without rewriting `SKILL.md`. Native packages should avoid `_meta.json` unless they need compatibility overrides.
 
 Pioneer does not read `description`, `dependencies`, `paths`, `allowed-tools`, `metadata`, `user-invocable`, `disable-model-invocation`, or `runtime` from `_meta.json`; those fields are frontmatter-only.
 
@@ -145,17 +137,7 @@ runtime:
           mode: summary_only
 ```
 
-Each tool has:
-
-| Field | Status | Type | Default | Semantics |
-|---|---|---|---|---|
-| `tool_slug` | Required | string | None | Normalized to lowercase hyphen form. Canonical name becomes `skill.<normalized-skill>.<normalized-tool>`. |
-| `description` | Optional | string | `Runtime tool '<tool_slug>'` | Tool description. |
-| `kind` | Required | `shell`, `http`, or `function_proxy` | None | Runtime class. |
-| `parameters` | Optional | JSON schema object | Open object | Function-call argument schema. |
-| `execution_class` | Optional | `shared`, `exclusive`, or `session_scoped` | `shared` | Scheduling hint for the tool router. |
-| `config` | Optional | object | `{}` | Kind-specific configuration. Shell tools read `config.command`; HTTP tools read request defaults such as `url`, `method`, `headers`, and `timeout_ms`; function proxies require `config.target_tool`. |
-| `output_policy` | Optional | object | Host default | Dynamic output policy request. Host caps may narrow or reject it. |
+The contract parser reads the tool declaration, including its kind, argument schema, execution class, configuration and output policy. For a tool admitted by the runtime planner, `canonical_runtime_tool_name` in `crates/skills/src/runtime.rs` produces `skill.<SkillId>.<normalized-tool-slug>`. Look up the stable `SkillId` from the resolved entry when tracing the tool router. The package's readable slug is used in presentation.
 
 Runtime tool declarations are not enough to expose a tool. The runtime planner also checks dynamic-tool enablement, allowed tool kinds, trust thresholds, duplicate canonical names, max tools per skill, dependency health, and output policy constraints.
 
@@ -181,17 +163,25 @@ enabled = true
 allow_implicit_invocation = false
 ```
 
-Gateway policy can override those values, and workspace policy can override gateway policy. A disabled skill remains installed but does not participate in turn resolution. A non-implicit skill can still be used when explicitly invoked, including through `TurnStartParams.capabilities`, but it is not automatically selected just because its description or path rules might match.
-
-"Installed" and "active" have different meanings. Installed means Pioneer knows about the package. Active means the current turn may use it. Implicit means Pioneer may select it automatically. Keeping these states separate lets users store powerful or experimental skills without exposing them silently.
+Gateway overrides apply first, then workspace overrides. After the merge, a system skill with `implicit-invocation: required` has implicit invocation enabled. The contract requires that skill to be user-invocable and to allow model invocation. Other sources declaring `required` are normalized to user-controlled policy. The host's `host_explicit_only` constraint takes precedence and forces the implicit policy flag off. The resolver still checks availability and whether the skill is enabled.
 
 ## Turn resolution
 
-At turn time, the agent resolves skills using installed catalog data, workspace policy, explicit composer capabilities, path matches, explicit textual references, and implicit invocation rules. Composer-selected skills are normalized into explicit skill refs and resolved with reason `ExplicitCapability`, persisted as `explicit_composer_capability` in turn skill bindings.
+For a native Agent turn, `crates/agent/src/chat/mod.rs` passes the skill refs from normalized `TurnCapability` values into the resolver. A composer chip can supply such a capability. A plain skill name in message text alone supplies no explicit capability. The agent collects touched paths separately, including paths found in the turn text.
 
-The dynamic skills prompt starts compactly: display name, exact `read_skill` slug, and "use when" description. Composer-selected skills stay compact and do not inject full skill bodies. Full bodies are eligible only for path-matched skills when the prompt budget allows. Otherwise the model is told to call `read_skill` with the exact slug.
+For each available, enabled package skill, `crates/skills/src/resolver.rs` tries these reasons in order:
 
-Missing, disabled, dependency-blocked, validation-rejected, or security-blocked composer skills are reported as rejected turn capabilities. The user message can still show the requested chip for auditability, while capability diagnostics explain what was actually accepted or rejected.
+1. An explicit skill capability that matches the catalog entry. Turn bindings record this as `explicit_composer_capability`.
+2. A touched path matching the skill's `paths` patterns. This branch can match with implicit invocation disabled.
+3. Implicit invocation, when the effective policy permits it and the skill is user-invocable.
+
+`disable-model-invocation: true` blocks path and implicit matches. All selected entries still have to pass validation, metadata, trust, security and dependency checks. An [App-owned capability](/architecture/apps/capabilities) adds an installation revision and component scope to the trace.
+
+`crates/skills/src/prompt.rs` renders ordinary selected package skills as compact cards with the exact `skill:<skill_id>` reference and asset root. A selected package with `catalog-hide: true`, such as the bundled `pioneer/tasks` skill, gets a label, exact reference and package fingerprint/version in `[Internal Skill References]` in place of a catalog card. The internal block is included only when it fits the prompt budget.
+
+The model calls `read_skill` with the exact reference to read the selected instructions. Package entries carry a fingerprint and a `skill_asset_root` for their assets. An inline agent skill entry carries its active immutable version and stored instructions. Follow `crates/agent/src/chat/skill_tools.rs` from the turn's read index to the tool.
+
+Missing, disabled, dependency-blocked, validation-rejected, or security-blocked composer skills are reported as rejected turn capabilities. The user message can still show the requested chip for auditability, while capability diagnostics identify which capabilities the gateway accepted or rejected.
 
 ## Runtime tools
 
@@ -199,11 +189,17 @@ Skills can declare runtime tools. Pioneer validates their declarations and outpu
 
 When a skill tool is accepted, including from a composer-selected skill, the agent materializes it into a `ToolExtensionBundle` and adds it to the same tool router as built-in, MCP, and task tools. If policy narrows an output declaration or excludes a tool, the agent logs diagnostics and continues the turn.
 
+## Learned skills
+
+Workspace self-improvement can learn skills from eligible completed work. Gateway resolves a Native API default model and an optional reviewer override. The reviewer inherits the default selection when there is no override. The service builds and reviews a learned projection and records status and progress through the settings surface. Learned skills use workspace scope and the ordinary skill availability and policy checks.
+
+See `crates/gateway/src/self_improvement`, `crates/crud-self-improvement`, and [Settings API](/protocol/settings).
+
 ## Audit and health
 
 Skill operations produce audit events. Turn-time resolution can also store dependency diagnostics. Health APIs report validation issues, dependency status, security findings, policy state, and whether the installed skill can be safely used.
 
-Skills are installable runtime extensions. The gateway controls their policy and records their use.
+The gateway enforces skill policy and records usage.
 
 ## Related pages
 

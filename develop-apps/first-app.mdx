@@ -1,0 +1,693 @@
+---
+title: "Build Todo with Next.js"
+sidebarTitle: "Next.js with App SDK"
+description: "Create a personal task from chat, complete it in the view, and read it back through MCP."
+---
+
+You'll build a personal Todo list. Ask an agent to add “send the proposal” for tomorrow, then complete the task in the view. Both clients read and write the same record in your backend. Pioneer supplies the view URL, authenticated user identity and runtime. You define the task fields, storage and tools.
+
+## Before you start
+
+Use Pioneer Desktop and the [Pioneer CLI](/getting-started/installation) with a workspace on a local Gateway. Run the Bash or Zsh commands on that computer.
+
+Use Node.js 26 and npm. The managed Node runtime also uses Node 26. You need Python 3 for the icon and the registration command.
+
+## Create the project
+
+Start in a directory where you keep projects. Create the runtime directory and generate a small PNG for the app icon.
+
+```bash
+mkdir -p todo-next/{assets,runtime}
+cd todo-next
+python3 -c 'import base64,pathlib; pathlib.Path("assets/icon.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAO0lEQVR4nGNwtjhFU8QwasGoBXSz4MvX/2ho1IJRC/BbgGkcMWjUglEL6JpMRy0YkRaQjUYtGLWAcgQAz30695B8FOEAAAAASUVORK5CYII="))'
+```
+
+## Describe the app
+
+Create `app.json` in the project root with this metadata. You'll add runtime settings to the same file next.
+
+```json app.json
+{
+  "slug": "todo-next",
+  "name": "Todo (Next.js)",
+  "version": "0.1.0",
+  "shortDescription": "Create and complete personal tasks.",
+  "icon": {
+    "light": "assets/icon.png",
+    "dark": "assets/icon.png"
+  },
+  "developer": {
+    "name": "Workshop"
+  },
+  "categories": [
+    "productivity"
+  ]
+}
+```
+
+## Set the runtime and view path
+
+In `app.json`, add a comma after the `categories` array and insert these two fields before the final closing brace. Gateway uses port 3000 for a managed installation. The local process will listen on port 3699.
+
+```json app.json
+  "runtime": {
+    "environment": "node",
+    "cwd": "runtime",
+    "command": [
+      "node",
+      "/app/runtime/server.mjs"
+    ],
+    "port": 3000,
+    "readiness": {
+      "path": "/healthz"
+    }
+  },
+  "ui": {
+    "path": "/"
+  }
+```
+
+## Keep local credentials and data out of Git
+
+Create `.gitignore` at the project root. The CLI registration returns the backend bootstrap. The local data directory will hold your Todo lists.
+
+```gitignore .gitignore
+credential.json
+.credential.*
+.pioneer-data/
+node_modules/
+.next/
+out/
+dist/
+```
+
+## Install Next.js and the Pioneer SDK
+
+Run these commands from the project root. Next.js builds the browser view. The SDK stays available to the backend at runtime.
+
+```bash
+(cd runtime && npm init -y)
+(cd runtime && npm install --save-exact @pioneercompany/app-sdk@0.7.0)
+(cd runtime && npm install --save-dev --save-exact next@16.4.6 react@19.2.7 react-dom@19.2.7)
+mkdir -p runtime/app
+```
+
+## Load the execution bootstrap
+
+Create `runtime/server.mjs` with the imports and configuration below. The local app reads `credential.json` from the directory in which you launch the server. In a managed execution Gateway gives you the bootstrap path.
+
+```javascript runtime/server.mjs
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+
+import { createAppServerContext, nodeRequestHeaders } from '@pioneercompany/app-sdk/server';
+
+const dev = process.env.NODE_ENV === 'development';
+const app = await createAppServerContext();
+```
+
+## Authenticate readiness and serve the shell
+
+Append these helpers to `runtime/server.mjs`. Gateway authenticates its readiness probe. Serve the HTML and assets on loopback during development, or require the execution credential for those requests in a managed execution.
+
+```javascript runtime/server.mjs
+function header(req, name) {
+  return nodeRequestHeaders(req).get(name);
+}
+
+function service(req) {
+  try {
+    app.authenticateServiceRequest(nodeRequestHeaders(req));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function send(res, status, value, mime = 'application/json; charset=utf-8') {
+  res.writeHead(status, { 'content-type': mime, 'cache-control': 'no-store' });
+  res.end(mime.startsWith('application/json') ? JSON.stringify(value) : value);
+}
+```
+
+```javascript runtime/server.mjs
+async function handle(req, res) {
+  const path = new URL(req.url, 'http://localhost').pathname;
+  const method = req.method;
+  if (path === '/healthz' && method === 'GET') {
+    return res.writeHead(service(req) ? 204 : 401).end();
+  }
+  const mime = assetType(path);
+  if (method === 'GET' && mime && (dev || service(req))) {
+    const asset = path === '/' ? '/index.html' : path;
+    return send(res, 200, readFileSync(new URL('./out'
+      + asset, import.meta.url)), mime);
+  }
+  return send(res, 404, { error: 'Route not found' });
+}
+```
+
+## Start listening
+
+Append the asset allowlist and listener to `runtime/server.mjs`. Use port 3699 for the development server and port 3000 in a managed execution.
+
+```javascript runtime/server.mjs
+function assetType(path) {
+  if (path === '/') return 'text/html; charset=utf-8';
+  if (/^\/_next\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.js$/.test(path)) {
+    return 'text/javascript; charset=utf-8';
+  }
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch(error => {
+    if (res.headersSent) return res.destroy();
+    if (error.code === 'ENOENT') return send(res, 404, { error: 'File not found' });
+    return send(res, 500, { error: 'Todo request failed' });
+  });
+});
+server.listen(dev ? 3699 : 3000, dev ? '127.0.0.1' : '0.0.0.0');
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    server.close();
+    void app.close().catch(() => { process.exitCode = 1; });
+  });
+}
+```
+
+## Configure a static Next.js export
+
+Create `runtime/next.config.mjs`. For this root-only view, keep webpack chunk URLs relative to the document. The release includes the export in `runtime/out`. Application requests go to the Node process you just wrote.
+
+```javascript runtime/next.config.mjs
+export default {
+  output: 'export',
+  assetPrefix: '.',
+};
+```
+
+## Set the document root
+
+Create `runtime/app/layout.jsx`. The base makes relative assets resolve under the directory Gateway allocates to this view.
+
+```jsx runtime/app/layout.jsx
+export const metadata = { title: 'Todo' };
+
+export default function Layout({ children }) {
+  return (
+    <html lang="en">
+      <head><base href="./" /></head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+## Create the first screen
+
+Create `runtime/app/page.jsx`. Start with a heading and a message so you can check the view mount before writing any Todo routes.
+
+```jsx runtime/app/page.jsx
+export default function Todo() {
+  return <main><h1>Todo</h1><p>Todo is ready.</p></main>;
+}
+```
+
+## Register and open the Dev App
+
+Follow [Register a project](/develop-apps/local-development#register-a-project) from this project root to save the private bootstrap. Run the following in the same directory.
+
+```bash
+(cd runtime && npx --no-install next build --webpack)
+NODE_ENV=development node runtime/server.mjs
+```
+
+In Pioneer Desktop, select the same workspace and go to **Apps**. Select **Todo (Next.js)** in the list to show its details. Click **Open App** in the details panel. The view shows **Todo** and **Todo is ready.** You'll add the list and form later.
+
+If the view does not open, run `pioneer dev app list` and check the connection state and any diagnostic printed beneath it. See [Local development](/develop-apps/local-development#read-the-connection-status).
+
+This build uses a root-only static export with no stylesheet or image optimizer. Gateway mounts the managed view at a scoped path. Its view CSP allows the inline scripts emitted by this export. The relative chunk URLs load beneath that path, and the Client SDK sends API requests to the scoped Gateway root in both modes. Keep credentials and request-time operations in the separate Node backend.
+
+After editing the view, rebuild the export and reload. For a separate hot-reload server, check the loopback origin, asset and socket URLs and the [App proxy contract](/develop-apps/http-and-websocket). Server Actions and other request-time Next.js features need a running Next.js server. [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports)
+
+
+## Read the caller’s list
+
+In `runtime/server.mjs`, insert the data-directory setup and these helpers before `async function handle`. The execution credential authenticates Gateway. The user ID selects one file, so a caller cannot choose another user's list. A missing file means an empty list.
+
+```javascript runtime/server.mjs
+const data = app.appData;
+
+mkdirSync(data, { recursive: true, mode: 0o700 });
+
+function viewer(req) {
+  try {
+    return app.authenticateRequest(nodeRequestHeaders(req)).user.id;
+  } catch {
+    return undefined;
+  }
+}
+
+function list(user) {
+  const path = storePath(user);
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+function storePath(user) {
+  return join(data, createHash('sha256').update(user).digest('hex') + '.json');
+}
+```
+In `handle`, insert this block just before the **Route not found** response. Return the task array as JSON.
+
+```javascript runtime/server.mjs
+  const user = viewer(req);
+  if (!user) return send(res, 401, { error: 'Pioneer viewer required' });
+  if (path === '/api/todos' && method === 'GET') return send(res, 200, list(user));
+```
+
+## Connect the browser SDK
+
+Replace the short first-screen component in `runtime/app/page.jsx` with this client component. The SDK supplies the scoped Gateway URL. Create the imported module in the next step before rebuilding.
+
+```jsx runtime/app/page.jsx
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { connectApp } from '@pioneercompany/app-sdk/client';
+import { mountTodo } from './todo.mjs';
+
+function connectView() {
+  if (typeof window === 'undefined') return null;
+  if (window.parent === window && typeof window.__pioneerAppBaseUrl !== 'string') {
+    return Promise.resolve(null);
+  }
+  return connectApp().catch(() => null);
+}
+
+const connection = connectView();
+
+export default function Todo() {
+  const panel = useRef(null);
+  useEffect(() => {
+    let dispose;
+    let active = true;
+    connection.then(app => {
+      if (!active) return;
+      if (app) dispose = mountTodo(panel.current, route => app.url('/' + route));
+      else panel.current.textContent = 'Open Todo from Pioneer Apps.';
+    });
+    return () => { active = false; dispose?.(); };
+  }, []);
+  return <main><h1>Todo</h1><section ref={panel}>Loading tasks…</section></main>;
+}
+```
+
+## Show the empty list
+
+Create `runtime/app/todo.mjs` with the request helper below, then append the mounting function from the next block. The view reads the task array on mount and again when the user clicks **Refresh**.
+
+```javascript runtime/app/todo.mjs
+async function request(url, signal) {
+  const options = { signal, credentials: 'omit' };
+  const response = await fetch(url, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'Todo request failed.');
+  return result;
+}
+```
+
+```javascript runtime/app/todo.mjs
+export function mountTodo(panel, url) {
+  panel.innerHTML = `
+    <button type="button" class="refresh">Refresh</button>
+    <p role="status"></p><ul></ul>`;
+  const status = panel.querySelector('[role=status]');
+  const list = panel.querySelector('ul');
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+
+  async function load() {
+    const tasks = await request(url('api/todos'), signal);
+    const rows = tasks.map(task => {
+      const row = document.createElement('li');
+      row.textContent = `${task.title} · ${task.dueDate} · ${task.completed ? 'Completed' : 'Open'} · ${task.id} `;
+      return row;
+    });
+    list.replaceChildren(...rows);
+    status.textContent = rows.length ? '' : 'No tasks yet.';
+  }
+
+  async function act(work) {
+    for (const button of panel.querySelectorAll('button')) button.disabled = true;
+    try {
+      await work();
+      await load();
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message;
+    } finally {
+      if (!signal.aborted) {
+        for (const button of panel.querySelectorAll('button')) button.disabled = false;
+      }
+    }
+  }
+
+  panel.querySelector('.refresh').addEventListener('click', () => void act(() => {}), { signal });
+  void act(() => {});
+
+  return () => lifetime.abort();
+}
+```
+
+Stop the process with Ctrl+C. Run both commands from the first-screen step to rebuild the view and restart the backend. Reopen or reload the Todo view. The screen now reads **No tasks yet.** The **Refresh** button reads the list again.
+
+## Save a new task
+
+In `runtime/server.mjs`, insert these helpers before `async function handle`. Keep one writer process for the data directory. Each write replaces a file using a rename within that directory. Check the title and calendar date before assigning an ID.
+
+```javascript runtime/server.mjs
+function save(user, tasks) {
+  const path = storePath(user);
+  const temporary = path + '.tmp';
+  writeFileSync(temporary, JSON.stringify(tasks), { mode: 0o600 });
+  renameSync(temporary, path);
+}
+```
+
+```javascript runtime/server.mjs
+class InputError extends Error {}
+
+function createTodo(user, values) {
+  const title = typeof values.title === 'string' ? values.title.trim() : '';
+  const dueDate = values.dueDate;
+  if (!title || title.length > 120 || typeof dueDate !== 'string' ||
+      !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDate)) {
+    throw new InputError('Enter a title and a date in YYYY-MM-DD format.');
+  }
+  const parsed = new Date(dueDate + 'T00:00:00Z');
+  if (dueDate.startsWith('0000') || !Number.isFinite(+parsed) ||
+      parsed.toISOString().slice(0, 10) !== dueDate) {
+    throw new InputError('Enter a valid calendar date.');
+  }
+  const tasks = list(user);
+  if (tasks.length >= 100) throw new InputError('The list has 100 tasks.');
+  const task = { id: randomUUID(), title, dueDate, completed: false };
+  save(user, [...tasks, task]);
+  return task;
+}
+
+async function body(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 8192) throw new InputError('Request body exceeds 8 KiB.');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error();
+    return value;
+  } catch {
+    throw new InputError('Expected a JSON object.');
+  }
+}
+```
+Add the route before **Route not found**, below the existing authenticated list route.
+
+```javascript runtime/server.mjs
+  if (path === '/api/todos' && method === 'POST') {
+    return send(res, 201, createTodo(user, await body(req)));
+  }
+```
+In the listener’s error handler, add this line before the check for `ENOENT` so invalid input returns HTTP 400.
+
+```javascript runtime/server.mjs
+    if (error instanceof InputError) return send(res, 400, { error: error.message });
+```
+
+## Add the task form
+
+In `runtime/app/todo.mjs`, add `values` as the third parameter of `request`. Insert the next block before its `fetch` call to send a JSON body when values are supplied.
+
+```javascript runtime/app/todo.mjs
+  if (values !== undefined) {
+    options.method = 'POST';
+    options.headers = { 'content-type': 'application/json' };
+    options.body = JSON.stringify(values);
+  }
+```
+Insert the following markup inside the template string for `panel.innerHTML`, before the **Refresh** button.
+
+```html runtime/app/todo.mjs
+    <form>
+      <label>Task <input name="title" maxlength="120" required></label>
+      <label>Due date <input name="dueDate" type="date" required></label>
+      <button>Add</button>
+    </form>
+```
+Insert the listener before the existing **Refresh** listener. After a successful write it reloads the array.
+
+```javascript runtime/app/todo.mjs
+  const form = panel.querySelector('form');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    void act(async () => {
+      await request(url('api/todos'), signal, values);
+      form.reset();
+    });
+  }, { signal });
+```
+
+Stop the process with Ctrl+C. Run both commands from the first-screen step to rebuild the view and restart the backend. Reopen or reload the Todo view. Enter a title and due date and click **Add**. The new row shows the title, due date, **Open** and the assigned ID. Reload to check the task is still there.
+
+## Complete a task
+
+In `runtime/server.mjs`, add this operation before `async function handle`. It looks for the ID only in the authenticated user’s list. Insert the second block below the route that creates a task, before **Route not found**.
+
+```javascript runtime/server.mjs
+function completeTodo(user, values) {
+  const tasks = list(user);
+  const task = tasks.find(item => item.id === values.id);
+  if (!task) throw new InputError('Unknown task ID.');
+  task.completed = true;
+  save(user, tasks);
+  return task;
+}
+```
+
+```javascript runtime/server.mjs
+  if (path === '/api/complete' && method === 'POST') {
+    return send(res, 200, completeTodo(user, await body(req)));
+  }
+```
+In `runtime/app/todo.mjs`, insert this block just before `return row;` to add **Complete** only to open tasks.
+
+```javascript runtime/app/todo.mjs
+      if (!task.completed) {
+        const button = document.createElement('button');
+        button.textContent = 'Complete';
+        button.dataset.task = task.id;
+        row.append(button);
+      }
+```
+Insert the click listener before the **Refresh** listener.
+
+```javascript runtime/app/todo.mjs
+  list.addEventListener('click', event => {
+    const id = event.target.dataset.task;
+    if (id) void act(() => request(url('api/complete'), signal, { id }));
+  }, { signal });
+```
+
+Stop the process with Ctrl+C. Run both commands from the first-screen step to rebuild the view and restart the backend. Reopen or reload the Todo view. Click **Complete**. The row changes to **Completed** with the same ID and date. Reload to check the completion persisted.
+
+## Describe list_todos
+
+Create `runtime/tools.json` with an array containing the listing tool. This tool reports tasks already stored for the caller.
+
+```json runtime/tools.json
+[
+  {
+    "name": "list_todos",
+    "description": "List your tasks, including completed tasks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+]
+```
+
+## Describe create_todo
+
+In `runtime/tools.json`, add a comma after the last object. Insert this object immediately before the final `]` of the array.
+
+```json runtime/tools.json
+  {
+    "name": "create_todo",
+    "description": "Create a task with a title and a local calendar date.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "required": [
+        "title",
+        "dueDate"
+      ],
+      "additionalProperties": false
+    }
+  }
+```
+
+## Describe complete_todo
+
+In `runtime/tools.json`, add a comma after the last object. Insert this object immediately before the final `]` of the array.
+
+```json runtime/tools.json
+  {
+    "name": "complete_todo",
+    "description": "Mark one task complete by ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+```
+
+## Dispatch tool calls to the existing store
+
+In `runtime/server.mjs`, insert this block before `async function handle`. Discovery uses the service credential. Calls also need the initiating user and agent attached by Gateway. The tool result contains the same task fields the view displays.
+
+```javascript runtime/server.mjs
+const tools = JSON.parse(readFileSync(new URL('./tools.json', import.meta.url), 'utf8'));
+
+function invokeTool(req, params) {
+  const user = viewer(req);
+  const agent = header(req, 'pioneer-app-agent-id');
+  if (!user || !agent || !/^[A-Za-z0-9]{21}$/.test(agent)) {
+    throw new InputError('An admitted user and agent are required.');
+  }
+  const tool = tools.find(tool => tool.name === params?.name);
+  if (!tool) throw new InputError('Unknown tool.');
+  const args = params.arguments ?? {};
+  if (!args || typeof args !== 'object' || Array.isArray(args) ||
+      Object.keys(args).some(key => !tool.inputSchema.required.includes(key)) ||
+      tool.inputSchema.required.some(key => !Object.hasOwn(args, key))) {
+    throw new InputError('Arguments do not match the tool.');
+  }
+  if (tool.name === 'list_todos') return list(user);
+  if (tool.name === 'create_todo') return createTodo(user, args);
+  return completeTodo(user, args);
+}
+```
+
+## Answer MCP initialization and discovery
+
+Insert this handler between the tool dispatch function and `async function handle`. This example offers MCP `2025-11-25` over stateless Streamable HTTP. It handles one JSON-RPC message per POST. The initial `initialize` request can arrive without a version header. Return the version the server implements, then expect that version in the header on subsequent POSTs. Reject any explicit unsupported version with HTTP 400. Discovery uses execution authority and needs no user ID. [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) · [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#protocol-version-header)
+
+```javascript runtime/server.mjs
+async function mcp(req, res) {
+  if (!service(req)) return send(res, 401, { error: 'Pioneer execution required' });
+  if (req.headersDistinct.origin?.length) {
+    return send(res, 403, { error: 'Connect through Pioneer' });
+  }
+  const protocol = '2025-11-25';
+  const versions = req.headersDistinct['mcp-protocol-version'];
+  if (versions && (versions.length !== 1 || versions[0] !== protocol)) {
+    return send(res, 400, { error: 'Unsupported MCP protocol version' });
+  }
+  if (req.method !== 'POST') return res.writeHead(405, { allow: 'POST' }).end();
+  const call = await body(req);
+  if (call.jsonrpc !== '2.0' || typeof call.method !== 'string') {
+    return send(res, 400, { jsonrpc: '2.0', id: null, error: {
+      code: -32600, message: 'Invalid Request',
+    } });
+  }
+  if (call.method !== 'initialize' && !versions) {
+    return send(res, 400, { error: 'MCP-Protocol-Version required' });
+  }
+  if (call.id === undefined) return res.writeHead(202).end();
+  const envelope = { jsonrpc: '2.0', id: call.id };
+  const result = result => send(res, 200, { ...envelope, result });
+
+  switch (call.method) {
+    case 'initialize': {
+      return result({
+        protocolVersion: protocol,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'todo', version: '0.1.0' },
+      });
+    }
+    case 'ping': return result({});
+    case 'tools/list': return result({ tools });
+    default:
+      return send(res, 200, { ...envelope, error: { code: -32601, message: 'Method not found' } });
+  }
+}
+```
+
+## Return actual tool results
+
+In the `mcp` handler in `runtime/server.mjs`, insert this case just before `default`. Put the serialized record or list in the MCP text result. A user error sets `isError` on the tool result.
+
+```javascript runtime/server.mjs
+    case 'tools/call': {
+      try {
+        const value = invokeTool(req, call.params);
+        return result({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+      } catch (error) {
+        const text = error instanceof InputError ? error.message : 'Todo store unavailable.';
+        return result({ isError: true, content: [{ type: 'text', text }] });
+      }
+    }
+```
+
+## Mount the MCP route
+
+In the main HTTP handler in `runtime/server.mjs`, insert this routing line before `const user = viewer(req)`. Initialization and discovery must reach the service credential check even if the request has no user ID.
+
+```javascript runtime/server.mjs
+  if (path === '/api/mcp') return mcp(req, res);
+```
+
+## Declare MCP and add the skill
+
+The backend now has `runtime/tools.json` alongside its entry point. The project root will gain `.mcp.json` and `skills/todo/SKILL.md`.
+
+Follow [Wire Todo into Pioneer](/develop-apps/agent-tools#wire-todo-into-pioneer) to create the MCP configuration and skill in this project. Restart your server and follow [Create a task from chat](/develop-apps/agent-tools#create-a-task-from-chat). Select Todo through **Add apps** before each chat message, as shown in the walkthrough. Check both tool calls for the same task ID and due date.
+
+## Use the execution Host API
+
+After the chat and view work, add the PDF route and browser button in [Render a PDF for the caller](/develop-apps/rendering#render-a-pdf-for-the-caller). Run **Check summary PDF** in a Pioneer view with Host rendering available. The response is a PDF, and the button reports its byte count. The [Host PTY](/develop-apps/host-pty) and [WebSocket](/develop-apps/http-and-websocket#websocket-upgrades) references cover streaming operations.
+
+## Package the project you built
+
+Use [Stage the Todo release](/develop-apps/packaging#stage-the-todo-release) now, with the PDF changes in place. Install the resulting `0.1.0` archive in a test workspace and follow the [installed release checks](/develop-apps/packaging#verify-the-installed-release). A fresh installation starts with a separate list. In **Apps**, select the installed entry and click **Open App**. Repeat [Create a task from chat](/develop-apps/agent-tools#create-a-task-from-chat) with the installed App selected before each message. Then click **Check summary PDF** in the installed view. If the PDF check succeeds, the installed archive includes both the browser button and its Host API route.

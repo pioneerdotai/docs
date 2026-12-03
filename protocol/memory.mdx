@@ -5,9 +5,9 @@ description: "JSON-RPC methods, notifications, and DTOs for durable agent memory
 
 Memory protocol methods let clients inspect and manage durable agent memory directly. The agent can also use model-visible memory tools during agent-mode turns, but those tools are separate from the client JSON-RPC protocol.
 
-All memory methods are served by the gateway and routed through `MemoryService`. Clients should treat the service response as authoritative even when the underlying capsule backend has stale search data.
+All memory methods are served by the gateway and routed through `MemoryService`. Clients should treat the service response as authoritative for scope, visibility, and payload revision.
 
-This page is about durable memory, not thread episodic context. Durable memory is where Pioneer stores long-lived facts and decisions. Thread episodic context is the searchable conversation-history layer; it is controlled through gateway settings and used by the agent recall path, but it is not exposed as the `memory/*` JSON-RPC API.
+The `memory/*` methods manage long-lived facts and decisions. Agents search conversation history through thread episodic context, which has its own Gateway settings.
 
 ## Methods
 
@@ -27,7 +27,7 @@ This page is about durable memory, not thread episodic context. Durable memory i
 | `memory/candidates/merge` | Merge a candidate into an existing memory. |
 | `memory/candidates/suppress_similar` | Suppress a candidate and similar future suggestions. |
 
-Candidate review methods exist even though the default product path currently rejects/suppresses middle-confidence candidates instead of surfacing a review queue to users.
+The API supports candidate review. The default policy rejects or suppresses medium-confidence candidates before they reach a review queue.
 
 ## Notifications
 
@@ -39,7 +39,7 @@ Candidate review methods exist even though the default product path currently re
 
 Clients should listen for these events if they render memory management screens or cached memory lists.
 
-Thread episodic vector indexing has a separate gateway notification, `gateway/thread_episodic/vector_refill/status_changed`. It reports workspace-scoped refill progress such as running, complete, or failed. Clients that show semantic-search readiness should use this event together with settings and the memory/embedding model status; it is not a durable-memory mutation event.
+Thread episodic vector indexing has a separate gateway notification, `gateway/thread_episodic/vector_refill/status_changed`. It reports workspace-scoped refill progress such as running, complete, or failed. Clients that show semantic-search readiness should use this event together with settings and the memory/embedding model status. Durable-memory changes use separate events.
 
 ## Core dtos
 
@@ -57,8 +57,6 @@ Thread episodic vector indexing has a separate gateway notification, `gateway/th
 Generated schemas are exported under `schemas/` in the repository. The protocol source is `crates/protocol/src/memory.rs`.
 
 ## Durable memory vs thread context
-
-The protocol intentionally keeps these surfaces separate:
 
 | Surface | Protocol shape | Product meaning |
 | --- | --- | --- |

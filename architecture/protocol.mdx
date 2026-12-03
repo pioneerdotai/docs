@@ -11,7 +11,7 @@ This crate separates implementation from the product API. Once a field appears h
 
 ## Why this layer exists
 
-Pioneer is designed to support more than one client. The desktop app, mobile app, CLIs, automation scripts, and third-party protocol clients all need the same public API. That only works if the public API is explicit and generated from one source of truth.
+The desktop app, mobile app, CLIs, automation scripts, and third-party clients share a public API generated from a single protocol definition.
 
 The protocol crate also prevents accidental coupling. A client should not import `pioneer-crud` to understand a turn. It should receive `Turn`, `TurnItem`, and notification payloads from `pioneer-protocol`.
 
@@ -39,36 +39,19 @@ Pioneer uses domain-specific unavailable/rejection DTOs heavily. Prefer returnin
 
 ## Method groups
 
-| Group | Examples |
-|---|---|
-| Workspaces | `workspace/list`, `workspace/create`, `workspace/default`, `workspace/select`, `workspace/update` |
-| Identity and access | `auth/*`, `authorization/capabilities`, invitation, member, and workspace-member methods |
-| Threads | `thread/start`, `thread/update`, `thread/get`, `thread/tree`, `thread/timeline/page`, participant, read, patch-history, file-view, and folder operations |
-| Turns | `turn/start`, message edit/delete/revisions, `turn/cancel`, `turn/resume`, `turn/get`, `turn/items/page`, `turn/work/page`, `turn/work/items/get`, `turn/permission/request/respond` |
-| Voice | `voice/status`, `voice/session/start`, `voice/session/finalize`, `voice/session/cancel`; binary `VOC1` chunk frames |
-| Providers | `provider/list`, `provider/models/list`, `provider/embedding_models/list`, `provider/transcription_models/list`, `provider/configure`, `provider/set_api_key`, `provider/delete_api_key` |
-| CLI runtimes | `cli_runtime/list`, `cli_runtime/refresh`, `cli_runtime/list_models`, `cli_runtime/thread_binding/get`, `cli_runtime/thread/fork`, `cli_runtime/thread/compact`, `cli_runtime/turn/steer`, `cli_runtime/review/start`, proxy, login, and request-response methods |
-| Settings | `settings/get`, `settings/update` |
-| Skills | `skills/list`, `skills/install`, `skills/update`, `skills/uninstall`, `skills/pack/install`, `skills/pack/update`, `skills/pack/uninstall`, `skills/health`, upload and policy methods |
-| Memory | `memory/search`, `memory/get`, `memory/remember`, `memory/forget`, candidate review methods |
-| MCP | `mcp/list`, `mcp/install`, `mcp/policy/set`, `mcp/server/restart`, `mcp/uninstall`, `mcp/server/details` |
-| Tasks | `task/create`, `task/get`, `task/list`, `task/tree`, `task/events`, `task/wait`, `task/accept`, `task/revise`, `task/cancel`, `task/reschedule`, `task/detach`, `task/pause`, `task/resume`, `task/agenda`, `task/deliveries`, and user notifications |
-| Agent domain | `agent/route/create`, `agent/route/list`, `agent/route/revoke` |
-| Patch history | Thread and turn patch-step/history/diff methods, plus file view grants |
+A supported client method needs a public constant and DTO, an admission path and a Gateway handler. Start with `crates/protocol/src/constants.rs`, then follow `crates/gateway/src/message/dispatch.rs` to see which requests the transport accepts. Use the [Protocol Reference](/protocol/introduction) for payloads and available operations.
 
-`crates/protocol` also exports `TaskUpdateParams`, `TaskUpdateResponse`, and the `task/update` method constant for task update contracts used by the task service and model-facing `task_update` tool. The gateway JSON-RPC dispatcher does not currently route `task/update` as a client method.
+For example, `thread/call` is an authenticated Gateway RPC. The returned media credential travels through a separate HTTP signaling route with its own admission. The model-facing `task_update` tool uses task service contracts also exported by `crates/protocol`. The client WebSocket dispatcher has no public `task/update` route. These paths can share types while enforcing different admission rules. [Thread calls](/architecture/calls) · [Task tools](/architecture/tasks#task-tools-in-the-agent-loop)
 
 ## Notification groups
 
-The protocol includes notifications for thread changes, timeline block changes, turn lifecycle, turn work state/items, item lifecycle, turn permission approval/audit, voice chunk/session results, tool retry and recovery, context compression, CLI runtime status/account/request/app changes, remote-access status changes, memory changes, skills changes, MCP status/catalog changes, task events, delivery state, and write locks.
-
-The gateway treats durable agent events as the source for many notifications. A client can render live progress without knowing whether an event originated from the provider stream, a built-in tool, an MCP tool, a skill runtime tool, or the task scheduler.
+A request response settles the command associated with its JSON-RPC ID. Notifications feed independent subscriptions and projections. Follow the producer in the Gateway and the client reducer together. For example, turn items and task events can arrive while a different request is still in flight. They must be reduced against the thread, task or connection scope that produced them.
 
 ## Events versus read models
 
 Protocol notifications are not a substitute for durable storage. They are live delivery hints and UI synchronization messages. A reconnecting client should be able to call read methods such as `thread/timeline/page`, `turn/items/page`, `turn/work/page`, task events, settings get, skills list, or MCP list to reconstruct state.
 
-This is why many gateway paths both persist events and publish notifications. The persisted event/read model is the source of truth; notification fanout is how connected clients stay current.
+The Gateway persists events for reloads and publishes notifications for connected clients.
 
 When adding a notification, define:
 
@@ -76,6 +59,8 @@ When adding a notification, define:
 - whether clients can recover by refetching a read model;
 - whether the event is ordered relative to other events in the same turn/task/session;
 - whether duplicate delivery should be harmless.
+
+For example, the workspace push revision only orders updates inside its own scope. An open conversation keeps separate timeline state. A thread call snapshot has a domain revision associated with transitions. Choose the correct read or subscription when repairing a gap. [Thread directory](/architecture/thread-directory) · [Thread calls](/architecture/calls)
 
 ## Method surface discipline
 
@@ -104,7 +89,7 @@ Protocol schemas are generated from Rust types and written under `schemas/`. The
 
 Review API changes at the protocol boundary. A client-visible type belongs in `crates/protocol`; a type used by one implementation layer belongs in that layer.
 
-There is a second schema layer for shared client/FFI DTOs. Protocol schemas describe gateway contract. Client schemas describe shell-facing projections produced by `pioneer-client` and `pioneer-client-ffi`. Do not confuse the two:
+Protocol schemas describe the gateway contract. A separate set of client schemas describes the shared client and FFI projections that `pioneer-client` and `pioneer-client-ffi` produce for the shells.
 
 | Schema source | Consumer | Meaning |
 | --- | --- | --- |
@@ -117,7 +102,7 @@ Changing protocol may require changing client schemas, but many client schema ch
 
 Developers should treat field names, enum variants, method constants, and notification payloads as user-facing architecture. A storage refactor should not force a protocol change unless the product behavior changes too.
 
-Compatibility is especially important for mobile because generated TypeScript contracts can lag behind Rust changes during development. If a field is optional in practice, model it explicitly as optional. If a state is impossible for one client but possible for another, keep it in the shared enum and let presentation decide how to render it.
+During development, mobile's generated TypeScript contracts can lag behind changes in Rust. If a field is optional in practice, model it explicitly as optional. If a state is impossible for one client but possible for another, keep it in the shared enum and let presentation decide how to render it.
 
 ## Auth and secrets boundary
 

@@ -1,67 +1,53 @@
 ---
-title: "Mobile App Overview"
-description: "Use the Pioneer mobile app to connect to gateways, manage workspaces, and continue threads from iOS or Android."
+title: "Connect on Mobile"
+description: "Add a Gateway on iOS or Android and open the same workspace you use on Desktop."
 icon: "mobile-screen-button"
 ---
 
-The Pioneer mobile app connects to existing gateways from iOS or Android. Use it to continue threads, check task output, switch workspaces, or steer a gateway away from the desktop app.
-
-The mobile app does not run the assistant by itself. The gateway owns workspaces, threads, model calls, tools, MCP servers, skills, tasks, artifacts, settings, and durable storage.
+Pioneer Mobile lets you continue conversations, read task results, and use installed workspace capabilities from your phone or tablet. It connects to a running Gateway. If your Gateway is on a laptop, that laptop must be awake and reachable while you're using Mobile.
 
 ## What it can do
 
-The current mobile client includes:
-
-| Area | Mobile behavior |
-| --- | --- |
-| Gateways | Add, validate, activate, update, and remove remote gateway entries. |
-| Account and sessions | Activate the device, refresh access credentials, list sessions, and sign out from the platform secure store. |
-| Workspaces | Bootstrap, switch, create, and rename workspaces on the connected gateway. |
-| Threads | Load the thread tree, open thread timelines, send messages, stop turns, and keep an active thread projection. |
-| Models | List workspace API providers and supported CLI-backed model sources in one selector. |
-| CLI-backed turns | Show pending approvals or input requests for supported CLI-backed turns. |
-| Composer | Attach files, attach skills and MCP capabilities, choose a permission mode, send text turns, and use supported voice input flows. |
-| AGENTS.md | Read, save, and archive thread-tree instruction files. |
-| Collaboration | Accept invitations, manage members when authorized, manage thread participants, reply, mention members, and edit or delete your messages. |
-| Notifications | Read and acknowledge task result notifications. |
-| File links | Open authorized workspace files in a read-only source viewer, with the cited line and column when available. |
-| Preferences | Configure mobile UI preferences such as theme and language. |
+In **Home**, pick a workspace, browse conversations and folders, or start a thread. Use Desktop with the same workspace to [create or delete a folder](/desktop/workspace#create-or-delete-a-folder). Read [Work from Mobile](/mobile/working) for model selection, files, approvals, notifications, and calls.
 
 ## Saved gateways and sessions
 
-Mobile keeps a local list of saved gateways and stores device-session credentials separately in the platform secure store.
+To connect your first device to someone else's Gateway, open the invitation link and review the access it offers before accepting. If you already have an account, get a one-time [device activation](/desktop/account-and-collaboration#activate-a-device) for that account.
 
-The visible gateway entry can be edited or removed without showing raw credentials in the UI. Access credentials are short lived and refreshed through the session protocol. If the session is revoked, the app removes it from the active connection and asks you to activate the device again.
+1. Choose **Add remote gateway**. Enter its **Address** and give the connection a name, such as “Office.”
+2. Finish activation using the link, QR code, or one-time code. If the code is expired, used, or belongs to the wrong Gateway, get a fresh one for this address.
+3. Open **Home** and choose the workspace where your conversations are stored.
+
+Use **Manage gateways** to edit or remove a saved address. Use **Settings > Devices** to sign out, create an activation for another device, or revoke a session when those actions are available. Removing a saved Gateway from your phone leaves the Gateway's conversations and tasks on the host.
 
 ## Remote gateway first
 
-The mobile app currently manages remote gateway entries. It does not install, start, or supervise a local gateway process on the phone.
-
-For mobile use, run a gateway on a computer, workstation, server, or other reachable host. Then add it in the mobile app with its address and the one-time activation code created by `pioneer device create`.
-
-<Note>
-  Tool calls, local paths, MCP servers, provider requests, and task execution happen on the gateway, not on the phone. Permission modes and sandbox/resource policy are enforced by that gateway.
-</Note>
+A localhost address on your computer refers to the computer itself. Use an address the phone can reach, such as a trusted network address or the [configured relay endpoint](/desktop/remote-access). If the app says **Gateway is unreachable**, check that address, your network, and the host's power. If the app asks for authentication, get a new activation from an existing device or the administrator.
 
 ## Consistency with desktop
 
-Desktop and mobile use the same product concepts. A gateway, workspace, thread, provider, skill, MCP server, task, and artifact mean the same thing in both clients.
+Use the same Gateway, account, and workspace to continue a conversation. A file you select on the phone can be uploaded to the thread. When the agent uses a file path directly, it looks on the Gateway host.
 
-The difference is responsibility: desktop can install, start, and manage a local gateway, while mobile connects to gateways that already exist.
+Set up a local Gateway and configure model providers from Desktop. On Mobile, choose from the model sources already available to your workspace.
 
 ## Builds and locales
 
-The mobile app targets iOS and Android and uses the same eight UI locales as desktop: English, German, Spanish, French, Hindi, Japanese, Russian, and Chinese.
+Mobile targets iOS and Android. Use an install link provided for your deployment when your organization distributes its own build. Features may vary with your client and Gateway versions. In **Settings**, choose **Language** or **Theme**. Both can follow the device setting. Choose your profile to update your name, username, or photo. If your account can administer the Gateway, **Members** and **Invitations** are also available there.
+
+## Thread activity and Inbox
+
+Use **Need attention**, **Working**, and **Recent** on Home to resume active work. Open **Inbox** for task results. [Read and dismiss task notifications](/mobile/working#find-work-again).
+
+## Voice and video calls
+
+The call control is in an eligible thread. The composer microphone lets you dictate a message to people or a request to the model, depending on the selected mode. [Voice input and calls](/desktop/voice-and-calls) explains the gestures and permissions.
+
+## Apps and Plugins
+
+Go to **Settings > Apps** or **Settings > Plugins** to see what's installed in the current workspace. Use the thread's composer to pick allowed capabilities for an Agent request. [Open and use Apps](/apps/using).
 
 ## Related pages
 
-- [Desktop App Overview](/desktop/overview) explains the desktop client and local gateway management.
-- [Permission Modes](/getting-started/permissions) explains Supervised, Auto-accept edits, and Full access.
-- [Client Architecture](/architecture/clients) explains the shared client core and mobile shell boundary.
-- [Gateway Architecture](/architecture/gateway) explains what the mobile app connects to.
-- [Protocol Layer](/architecture/protocol) explains the client/gateway contract used by mobile and other clients.
-- [Protocol Introduction](/protocol/introduction) explains the protocol used by custom clients.
-- [Account and collaboration](/desktop/account-and-collaboration) explains activation, sessions, invitations, members, and message actions.
-- [File viewer](/desktop/file-viewer) explains how workspace file links are opened through the gateway.
-- [Voice API](/protocol/voice) documents mobile voice session control, binary audio chunks, and result notifications.
-- [CLI Runtime API](/protocol/cli-runtime) documents Codex CLI and Claude Code runtime listing, model selection, approvals, and steering.
+- [Work from Mobile](/mobile/working)
+- [Accounts and collaboration](/desktop/account-and-collaboration)
+- [Remote connection troubleshooting](/desktop/remote-access#using-the-remote-gateway)

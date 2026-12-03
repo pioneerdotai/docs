@@ -1,85 +1,53 @@
 ---
-title: "Tasks & Automation Overview"
-description: "Use Pioneer tasks to run repeatable, scheduled, and subagent-backed work."
+title: "Run Work as a Task"
+description: "Start a one-time task, follow its progress, and find the result."
 icon: "clock"
 ---
 
-Threads work well when you are present and steering the work. Tasks are for work with its own schedule, state, or completion rules.
-
-A task can run manually, on a schedule, after another task, or as part of a larger workflow. The gateway owns the run, so tasks can keep working in the environment where the gateway lives.
-
-Tasks are useful on remote gateways because the gateway can run a morning research pass, check a repository, prepare a summary, or coordinate smaller agent steps while your laptop is closed.
+A task is a saved instruction Pioneer can run and track. Each attempt is a **run**, with its own status and result. Use a task when you want work to have a separate status, run later or repeatedly, or be split among assistants.
 
 ## Tasks and ordinary background work
 
-Pioneer also runs messages asynchronously in collaborative threads. Sending a message is enough when you want the agent to keep working while you continue the conversation. The request gets its own live task card and child conversation, and its result returns to the thread that started it.
+Some ordinary AI requests already run in the background. The conversation can show a task card and a link to the child conversation that does the work. Use an explicit task when you want to decide the timing, review, or delivery yourself.
 
-Use an explicit task when you need a schedule, dependencies, retries, deliveries, write locks, subagents, or a workflow that should remain meaningful after the original conversation ends. A background request keeps a conversation responsive; an explicit task defines durable automation.
+From a conversation in **Agent** mode, ask Pioneer to create or run a task. This requires a model and account that can use task tools. A text response saying it plans to create one is only a plan. Check the tool result or task card for the saved task and its run status.
 
 ## Start with boring tasks
 
-Your first task should be simple and read-only:
+Try a harmless result first. In a private thread, select **Agent**, choose a model with task access, and send:
 
 ```text
-Summarize the current workspace and list any obvious setup issues. Do not modify files.
+Create and run a one-time background task in this workspace.
+Give the task these notes: Workshop stays on Friday. Priya will confirm the
+room. Dana will draft the agenda. The invitation date is undecided.
+Ask it to return decisions and actions with owners, with unknown dates marked.
+Use the notes only. Deliver the complete result back into this thread.
+Show me the task identifier and whether the run was accepted.
 ```
 
-Run it manually. Read the result. Open the timeline. Check which tools were called and what the agent saw.
-
-Only after that should you add schedules, write access, dependencies, or multi-agent workflows. A task that runs by itself deserves more caution than a thread you are watching.
-
-<Warning>
-  Task tools run through the gateway and follow the task or turn permission profile, including sandbox/resource policy and audit events. Use **Supervised** for first manual runs, then move to **Auto-accept edits** or **Full access** when the workflow is predictable.
-</Warning>
+If Pioneer requests permission to launch the task, review the request. Open the task card or linked child conversation, when shown, to follow progress. Look for the report in the originating thread. If the task is waiting, check its run status, approval requests, and delivery before creating another one.
 
 ## Subagents
 
-Pioneer can create subagents automatically as part of a task workflow.
-
-You do not have to manually delegate every piece of work. A task can define the prompt, model, context policy, tool policy, result expectations, review policy, and child-thread behavior for agents that run under it. Pioneer can then break work into smaller parts and attach the results back to the parent task.
-
-This helps when one large job needs focused passes: gather information, inspect files, draft a result, verify it, and report back. Each agent should have a clear job and result contract.
-
-Subagents run in hidden child threads. The child thread gives the subagent a normal agent environment with its own timeline, tools, context, and artifacts. The parent thread still owns the workflow: it creates the task, waits for the result, reviews the candidate output, and decides what happens next.
+A subagent is an assistant assigned a piece of a larger job. For example, give one subagent the job of extracting commitments from meeting notes and another the job of checking dates, then ask the parent assistant to combine only verified findings. Each worker can have its own conversation, model options, and access. Tell it what to read and what result to return.
 
 ## Parent review and revisions
 
-Attached subagent tasks do not have to become final just because the child agent stopped. When a subagent finishes a turn, Pioneer stores the output as a result candidate. The parent agent can then:
+For work you want checked before it is final, ask for a reviewed task and say who should review it. Check that review is required in the task settings and that the Gateway allows the reviewer you chose. Some work can otherwise publish automatically.
 
-- accept the candidate when it satisfies the task;
-- request a revision from the same subagent with concrete feedback;
-- cancel the task when the result should not be used.
-
-When the parent requests a revision, Pioneer records the rejected candidate, sends the feedback back into the same child thread, starts a new revision turn, and waits for a new candidate. The cycle can repeat up to the configured revision limit. The default parent-agent review policy allows up to five revision rounds.
-
-This keeps multi-agent work auditable. The timeline retains the first answer, parent feedback, revised answer, and accepted candidate instead of replacing rejected work with a single final result.
-
-Scheduled and detached work is treated differently from foreground attached delegation. Those runs should not get stuck waiting for a parent turn that is no longer active, so they can be finalized automatically according to their task policy.
+A result awaiting review has a proposed answer. When review controls appear and you can use them, read it and choose **Accept result**, **Request revision**, or cancel using the available control. A revision sends your feedback to the same worker. If the parent assistant is the reviewer, follow the decisions in the parent and child work. [Set up a workflow with review](/tasks/automation#review-and-revision-loops).
 
 ## Subagent artifacts
 
-Files created by subagents are still workspace artifacts when the subagent registers them. The artifact is bound to the child thread and task lineage, and the parent thread can list artifacts created anywhere in its delegated child-thread tree.
-
-If a subagent says it created a file but the file is missing from the artifacts panel, the file was probably written as an ordinary gateway file and not registered with `artifact_register`.
+Ask the worker to attach any report it creates as an artifact. On Desktop, the parent thread can show registered child files in **Artifacts**. A file path reported by a worker points to the Gateway. If you can't download it, ask the worker to attach the finished report.
 
 ## Where task work happens
 
-Tasks run on the gateway. If the gateway is local, task tools run locally. If the gateway is remote, they run on the remote host.
+Tasks run in the saved workspace on the Gateway. You can close the conversation and return later while the Gateway stays running. A laptop that sleeps or loses power can't keep running its local Gateway. A remote task reads files and reaches services from that Gateway, using the task's permitted access.
 
-This affects file paths, credentials, network access, installed commands, and side effects. Before scheduling a task, make sure you are on the gateway where you actually want the work to happen and that the task's permission profile and security cap match the level of supervision you expect.
-
-<Columns cols={2}>
-  <Card title="Scheduling Tasks" icon="calendar" href="/tasks/scheduling">
-    Run tasks manually or on a schedule.
-  </Card>
-  <Card title="Automation Workflows" icon="robot" href="/tasks/automation">
-    Connect tasks, dependencies, and subagents.
-  </Card>
-</Columns>
+To find the output, check the selected destination. A task may deliver to a conversation, send a notification to **Inbox**, or keep the result in task history. [Choose a delivery destination](/tasks/automation#delivery) before you rely on it.
 
 ## Further reading
 
-- [Tasks Architecture](/architecture/tasks) explains task records, runs, subagent threads, review, retries, and write locks.
-- [Agent Loop](/architecture/agent-loop) explains how task tools and child turns fit into ordinary turns.
-- [Permission System](/architecture/permissions) explains task permission/security caps and approval prompts.
-- [Artifacts Architecture](/architecture/artifacts) explains how subagent outputs become workspace artifacts.
+- [Choose when a task runs](/tasks/scheduling)
+- [Combine tasks and review results](/tasks/automation)

@@ -1,0 +1,72 @@
+---
+title: "App view protocol"
+sidebarTitle: "Views and profiles"
+description: "Open, renew and close App views, proxy scoped traffic, resolve profiles, and use the Desktop browser bridge."
+---
+
+A Pioneer client opens an App view through the authenticated Gateway RPC connection. Gateway responds with a secret relative URL and separate execution metadata. Treat the URL as a bearer credential throughout the native view lifecycle.
+
+## View lease methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `apps/open_view` | `AppViewParams` | `AppViewBootstrap` |
+| `apps/renew_view` | `AppViewLeaseParams` | `AppViewLeaseResponse` |
+| `apps/close_view` | `AppViewLeaseParams` | `AppViewLeaseResponse` with `expires_at: 0` |
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "bbbbbbbbbbbbbbbbbbbbb",
+  "method": "apps/open_view",
+  "params": {
+    "workspace_id": "ws_000000000000000001",
+    "app_id": "App000000000000000000",
+    "opening_id": 1
+  }
+}
+```
+
+`opening_id` is an optional unsigned connection-local ID. Reuse it for retries of one opening, including when Gateway responds with `error.data.code: "apps.not_ready"`. Use a new one for a new view. An app that stays unavailable can be inspected with `apps/runtime_info`.
+
+The bootstrap contains `package_revision`, `relative_url`, `expires_at` (Unix seconds), `execution_id`, and `title`. Use `development` and `dev_url` to recognize a Dev App. For installed Apps, append the relative URL to the configured Gateway base path. For Dev Apps, open the validated `dev_url` according to the native [Dev App plan](/protocol/apps/dev#open-the-view) and keep the lease handle native.
+
+Renew and close requests contain the original `relative_url`. Gateway validates the caller session and current view scope. A renew returns the new expiry. Close releases the grant and associated use hold. If the lease expires or the execution changes, open a fresh view instead of reusing the URL.
+
+## App HTTP and WebSocket traffic
+
+The installed URL is under `/storage/app-views/{grant}/`. The grant token uses 43 URL-safe base64 characters. Gateway checks grant scope, live execution, origin, and resource admission before forwarding the remainder of the path. Managed iframe requests can have an opaque origin. Dev proxy calls need the exact registered loopback origin and a direct loopback connection.
+
+| Upstream header | Meaning |
+| --- | --- |
+| `pioneer-app-execution-credential` | The current execution's service credential. Authenticate it first. |
+| `pioneer-app-user-id` | The viewer ID from the admitted grant. WebSocket upgrades also carry it. |
+| `pioneer-app-base-path` | Relative path from the proxied document to the App grant root. Use it to mount installed HTML. |
+
+Gateway sets authority headers and does not forward browser cookies or Gateway account authorization upstream. It supplies browser origin and security headers and a no-store response policy. Backend HTTP and WebSocket handlers should enforce App-level user permissions. Browser clients never need access to the execution bootstrap.
+
+## Profiles
+
+Gateway reserves these paths under the view root, including in development.
+
+| Method and relative path | Contract |
+| --- | --- |
+| `POST _pioneer/profiles/resolve` | Body contains `include_self` and `identities`. At most 64 identities with `type` (`human` or `agent`) and `id`. Returns `profiles` and optional `self`. |
+| `GET _pioneer/profiles/{type}/{id}/avatar/{revision}` | Returns the avatar if the profile is visible to the viewer and the revision is current. |
+
+A wire profile contains `type`, `id`, `display_name`, `nickname`, and nullable `avatar_revision`. The Client SDK converts the names to its JavaScript fields and resolves avatar URLs within the same grant.
+
+## Desktop browser messages
+
+The Client SDK handles sender validation and reply correlation. The browser uses these messages to communicate with the Desktop bridge.
+
+| Direction | Message type | Data |
+| --- | --- | --- |
+| Host to App | `pioneer.theme` | `theme` with the current resolved theme and source palettes. |
+| Host to App | `pioneer.locale` | `locale.lang` language tag. |
+| App to host | `pioneer.view.setPlacement` | Request `id` and `placement` (`fullscreen`, `bottom`, or `right`). |
+| App to host | `pioneer.view.close` | Request `id`. The context can be closed without a reply. |
+| App to host | `pioneer.view.openFloatingThread` | Request `id` and an `options` object (empty is valid). Supply optional `threadId` and/or `context: { label, data }`. Available from a ready installed Desktop view. |
+| Host to App | `pioneer.view.result` | Matching `id` and resolved placement, or `command: "openFloatingThread"` with `ok` and an error code on rejection. |
+
+The native bridge checks the active presentation and message source. It sends its initial theme and locale on view load and can send updates afterward. For the main draft, floating window, and message attachment rules, see [App context and thread selection](/develop-apps/client-sdk#bring-the-current-screen-into-a-thread). See [Client SDK](/develop-apps/client-sdk) for the application API, and [App views architecture](/architecture/apps/views) for the data path.

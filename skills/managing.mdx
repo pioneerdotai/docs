@@ -1,101 +1,35 @@
 ---
-title: "Managing Skills"
-description: "Enable, disable, update, inspect, and remove skills."
+title: "Manage Skills"
+description: "Inspect an installed skill and control when Pioneer can use it."
 icon: "sliders"
 ---
 
-After installing a skill, manage where and how it can be used.
-
 ## View installed skills
 
-In the desktop app, connect to the gateway and click the Skills icon in the bottom bar.
-
-For each skill, review:
-
-- name
-- version
-- status
-- source
-- enabled/disabled state
-- implicit/not implicit state
-- dependency diagnostics
-- validation issues
-- security findings
-- audit timeline
-
-When the catalog contains a skill pack, Pioneer groups its member skills together. You can expand the pack to inspect members, select one member or the whole pack from the composer, and update or remove the pack as one operation. Updating a pack preserves the identity and policy of skills that remain in the pack.
+Open **Skills** in the Desktop bottom bar and select a skill. Confirm you're in the workspace where it is installed. Its details show the version, skill source, validation, dependencies, and policy. Expand a pack to see its member skills.
 
 ## Enable, disable, or change implicit mode
 
-Disable skills by default until you know what they do. Newly installed skills are not implicit by default; after a skill is trusted, decide whether it should stay explicit-only or become implicit.
-
-An **implicit** skill can be picked up automatically when Pioneer decides it is relevant. A **not implicit** skill stays available, but agents should use it only when you explicitly select it in the composer or ask for that skill in the prompt.
-
-Recommended flow:
-
-<Steps>
-  <Step title="Install the skill">
-    Install and wait for validation.
-  </Step>
-  <Step title="Inspect the skill">
-    Read its description, dependencies, and security findings.
-  </Step>
-  <Step title="Test on a sandbox gateway">
-    Use a sandbox gateway first.
-  </Step>
-  <Step title="Run a safe test">
-    Ask the agent to explain the skill before letting it call tools.
-  </Step>
-  <Step title="Choose implicit behavior">
-    Keep the skill not implicit unless it is trusted and broadly useful.
-  </Step>
-  <Step title="Use in real work">
-    Select explicit-only skills from the composer when a turn needs them, and use the skill only on gateways where it is needed.
-  </Step>
-</Steps>
+Use **Enabled** to control whether the skill is available. If you leave **Implicit** off, select the skill in the composer when you need it. Turn on **Implicit** to let Pioneer consider a trusted skill automatically. The account and the execution still need permission to use it.
 
 ## Update a skill
 
-When a new version is available:
+Open the installed skill and choose **Update**, then select the new folder containing `SKILL.md`. Extract a distributed archive before opening the folder picker. Recheck validation and dependencies and run the same sample request you used before the update. A missing component after a change may need to be selected again. To update a pack, open the pack's own action and check its members after the update.
 
-1. Review the source and changelog if available.
-2. Update in a sandbox first.
-3. Recheck dependencies and security findings.
-4. Run a safe test.
-5. Use the updated skill on production gateways only after testing.
+If you manage a Plugin on Mobile, you can [replace an individual packaged skill from an archive](/plugins/overview#replace-a-packaged-skill-on-mobile).
 
 ## Uninstall a skill
 
-Uninstall a skill when:
-
-- you no longer use it
-- it has risky permissions
-- dependencies are broken
-- you want to replace it with a newer package
-- it was installed on the wrong gateway
-
-Uninstalling removes that skill from the selected gateway. Other gateways are not affected.
+Choose **Uninstall** and read the confirmation first. If you uninstall a pack, its included skills in that workspace are affected. If the skill supports a scheduled task, check that task before removing it.
 
 ## Audit history
 
-Use the audit timeline to answer:
-
-- Who installed or updated the skill?
-- When did policy change?
-- Was the skill blocked?
-- Did dependencies change?
-- Were there validation warnings?
+Use **Recent audit** in the skill details to see installation, update, or policy events and check why a requested capability may have been blocked.
 
 ## Good management habits
 
-- Keep a sandbox gateway for testing skills.
-- Avoid enabling skills globally unless needed.
-- Keep specialized skills not implicit.
-- Review skill tools before allowing write access.
-- Remove unused skills.
-- Recheck skill health after OS or dependency changes.
+For an occasional workflow, leave the skill explicit and select it when needed. After an update, confirm it still has only the access and dependencies you expect.
 
 ## Further reading
 
-- [Skills Architecture](/architecture/skills) explains skill policy, resolver behavior, runtime tools, and health snapshots.
-- [Agent Loop](/architecture/agent-loop) explains how explicit and implicit skills affect a turn.
+[Use a skill in a request](/skills/overview#selecting-skills-in-a-thread).

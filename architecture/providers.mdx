@@ -13,7 +13,7 @@ The provider layer hides API differences from the rest of the system. The agent 
 
 ## Why this layer exists
 
-LLM providers disagree about almost everything: streaming shape, tool-call deltas, system prompt placement, attachment support, file upload APIs, model listing, auth, base URLs, and error formats. Pioneer cannot let those differences leak into every runtime layer.
+Provider APIs differ in how they stream responses and tool-call deltas, place system prompts, handle attachments and uploads, list models, authenticate requests, specify base URLs, and report errors.
 
 The provider crate is the boundary. Above it, Pioneer speaks `ChatRequest`; below it, each adapter handles its own API. Prompt compilation, tool routing, task execution, and persistence can then remain independent of provider wire formats.
 
@@ -40,11 +40,11 @@ Provider API keys are workspace-scoped. The same gateway can have one OpenAI key
 
 Provider construction is centralized in `create_provider`. That function maps provider aliases to concrete adapters. It also includes a large set of OpenAI-compatible endpoints where the only difference is base URL and auth style.
 
-The provider registry is deliberately gateway-side. Clients can list providers, set/delete keys, and request model lists, but they should not instantiate provider adapters or hold raw provider credentials.
+The gateway hosts the provider registry. Clients can list providers, set/delete keys, and request model lists, but they should not instantiate provider adapters or hold raw provider credentials.
 
 Provider network routing is workspace-scoped as well. The gateway can store an HTTP or SOCKS proxy for a provider, include that proxy in the provider-registry cache key, and build the provider HTTP client with the selected route. Changing a proxy invalidates the cached provider instance so later model discovery and turns use the new route. Proxy values are validated and stored with gateway secrets rather than being treated as ordinary client state.
 
-Each cached instance is bound to an authority fingerprint derived from its workspace and provider scope, resolved credentials, and network route. A key or proxy change revokes the matching cached authority before a replacement is published. Other workspaces keep their own instances. The registry bounds both cached instances and injected provider definitions and exposes those counts for diagnostics. A revoked instance fails subsequent operations instead of serving a request with stale authority.
+Each cached instance is bound to an authority fingerprint derived from its workspace and provider scope, resolved credentials, and network route. A key or proxy change revokes the matching cached authority before a replacement is published. Other workspaces keep their own instances. The registry bounds both cached instances and injected provider definitions and exposes those counts for diagnostics. After revocation, subsequent operations on that instance fail.
 
 Model listing returns normalized `ProviderModelInfo` records. Besides ids, names, limits, pricing, lifecycle state, and modalities, capabilities can include reasoning metadata: whether reasoning is supported, which effort values are available, the default effort, whether effort is mandatory, whether a reasoning token budget is supported, and where the metadata came from. Shared client code turns that metadata into model selector rows.
 
@@ -104,13 +104,15 @@ Do not bypass this pipeline from a provider adapter. If a new provider has speci
 
 ## Provider failures
 
+To change retry classification, trace the adapter error into the normalized provider error and then into the agent loop. The adapter can know that a request failed without knowing which conversation or tool state is safe to replay. Check [Agent Loop recovery context](/architecture/agent-loop#recovery-context) before changing retry behavior.
+
 Provider calls can fail before the first chunk, between chunks, during tool-call parsing, or in non-streaming calls. The agent/provider layer classifies these failures so the gateway recovery coordinator can decide whether to schedule a recovery attempt, mark the turn failed, or continue with available state.
 
-Context-length failures are detected from provider error messages and treated specially because they usually require context compression or prompt reduction rather than a simple retry.
+Pioneer identifies context-length failures from the provider's error message. Recovery usually requires compacting history or reducing the prompt before retrying.
 
 Streaming output is also covered by gateway resilience timeouts. `[gateway.resilience.provider_stream_items]` configures lease, idle, and hard deadlines for provider stream items that may need reconciliation after interruption or restart. These deadlines are separate from provider transport timeouts such as `first_chunk_timeout_secs` and `inter_chunk_idle_timeout_secs`.
 
-Error normalization is a central responsibility of this crate. A raw HTTP error tells the user little and gives the gateway little to recover from. A classified provider failure can identify whether the problem occurred before generation, during streaming, while parsing tool calls, or because the context was too large.
+The provider crate classifies HTTP errors so users can see where a request failed and the gateway can choose a recovery action. A classified provider failure can identify whether the problem occurred before generation, during streaming, while parsing tool calls, or because the context was too large.
 
 ## Provider replay state
 
@@ -120,7 +122,7 @@ DeepSeek thinking and reasoner rounds require `reasoning_content` on assistant m
 
 ## Adding a provider
 
-Add a provider by implementing `Provider`, declaring accurate capabilities, mapping `ChatRequest` into the provider API, normalizing stream chunks and tool calls, and registering the adapter in `create_provider`. If the provider supports model listing or file uploads, implement those paths in the provider crate rather than leaking provider-specific logic into the agent or gateway.
+Add a provider by implementing `Provider`, declaring accurate capabilities, mapping `ChatRequest` into the provider API, normalizing stream chunks and tool calls, and registering the adapter in `create_provider`. If the provider supports model listing or file uploads, implement them in the provider crate. This keeps the agent and gateway independent of the provider's API.
 
 Implementation checklist:
 
@@ -133,7 +135,7 @@ Implementation checklist:
 7. Add attachment support through the attachment pipeline when needed.
 8. Update gateway/client provider lists, docs, icons, and generated client contracts if the provider becomes user-selectable.
 
-If the provider exposes reasoning controls, populate `ProviderModelReasoningCapabilities` rather than hard-coding picker behavior in a client shell. Use provider metadata when available; otherwise use static registry or config override data only when the behavior is stable enough for users.
+Populate `ProviderModelReasoningCapabilities` from current provider and model catalog metadata. The picker reads those capabilities and treats missing metadata as unknown.
 
 ## Related pages
 
@@ -141,4 +143,4 @@ If the provider exposes reasoning controls, populate `ProviderModelReasoningCapa
 - [Agent Loop](/architecture/agent-loop) explains when providers are called and how streaming chunks become turn events.
 - [Tools System](/architecture/tools) explains what happens after normalized tool calls leave the provider layer.
 - [Gateway](/architecture/gateway) explains provider key storage and provider cache invalidation.
-- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session model for Codex and Claude runtimes.
+- [CLI Runtime Architecture](/architecture/cli-runtime) explains the separate process/session model for CLI runtimes.

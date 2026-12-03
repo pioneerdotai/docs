@@ -51,8 +51,7 @@ A turn is one unit of assistant execution inside a thread. The client creates it
         "label": "Documents",
         "kind": {
           "type": "skill",
-          "slug": "workspace/documents",
-          "sourceKind": "workspace"
+          "skillId": "d00000000000000000001"
         }
       },
       {
@@ -70,14 +69,12 @@ A turn is one unit of assistant execution inside a thread. The client creates it
 }
 ```
 
-Important fields:
-
 | Field | Notes |
 |---|---|
 | `thread_id` | Existing thread id. |
 | `turn_id` | Client-provided id for this turn. |
 | `input` | Array of `UserInput` items. Text, files, images, audio, video, artifacts, and mentions are represented here. |
-| `capabilities` | Optional turn-scoped skills and MCP selections. Use this for composer-selected skills, MCP servers, and MCP tools. |
+| `capabilities` | Optional turn-scoped App, Plugin, skill, skill pack, MCP server, and MCP tool selections. |
 | `model`, `model_provider` | Optional per-turn override. If omitted, the thread model/provider is used. |
 | `execution_backend` | Optional explicit execution backend. Use `apiProvider` for a remote model API provider, `cliAgentRuntime` for a configured CLI runtime, or `acpAgentRuntime` for an ACP runtime id. |
 | `cli_runtime_options` | Optional runtime-specific options for CLI runtime turns, such as sandbox policy, effort, personality, summary, or whether to steer an active turn. |
@@ -106,7 +103,9 @@ Response:
         "mcp_write_or_unknown": "ask",
         "dynamic_skill_tool": "ask",
         "computer_use": "ask",
-        "task_subagent": "ask"
+        "task_subagent": "ask",
+        "memory_write": "ask",
+        "agent_action": "ask"
       }
     }
   }
@@ -235,7 +234,7 @@ The gateway stores a `TurnPermissionProfileSnapshot` with:
 | `source` | `composer`, `defaulted`, `inherited_from_parent_turn`, `task_permission_cap`, or `system`. |
 | `effective_policy` | A `ToolPermissionPolicySnapshot` with `allow`, `ask`, or `deny` behavior for each action kind. |
 
-`ToolPermissionPolicySnapshot` contains `default_behavior`, `file_read`, `file_write`, `shell_command`, `network`, `mcp_read`, `mcp_write_or_unknown`, `dynamic_skill_tool`, `computer_use`, `task_subagent`, and optional `allowed_tools`, `denied_tools`, and `allowed_paths`.
+`ToolPermissionPolicySnapshot` contains `default_behavior`, `file_read`, `file_write`, `shell_command`, `network`, `mcp_read`, `mcp_write_or_unknown`, `dynamic_skill_tool`, `computer_use`, `task_subagent`, `memory_write`, `agent_action`, and optional `allowed_tools`, `denied_tools`, and `allowed_paths`.
 
 The gateway also resolves a `TurnExecutionSecuritySnapshot` for runtime enforcement. That snapshot includes:
 
@@ -246,7 +245,7 @@ The gateway also resolves a `TurnExecutionSecuritySnapshot` for runtime enforcem
 | `process` | Shell policy, environment filtering, timeout cap, and command risk rules. |
 | `network` | `enabled`, `restricted`, or `disabled`, with allow/deny domain policy. |
 | `approval` | Approval scopes available for this turn. Built-in restricted modes allow `allow_once` and `allow_for_turn`. |
-| `backend` | Native, Codex CLI, or Claude CLI execution backend plus sandbox backend and backend capabilities. |
+| `backend` | Native API or a CLI execution backend plus sandbox backend and backend capabilities. |
 | `enforcement` | `active`, `partially_active`, or `unavailable`, with degraded capability details when needed. |
 | `parent_cap` | Optional parent/task cap for child turns. |
 
@@ -339,11 +338,11 @@ The remote-safe path is:
 
 The current turn can then receive the artifact as provider input when supported. Later turns do not automatically receive that file again. If a retained history message or recalled thread-context snippet refers to an older artifact, Pioneer gives the model a compact artifact ref. The model must reveal the `artifact` tool domain and call `artifact_read` if it needs the actual content.
 
-This is why clients should treat artifacts as the durable file identity and local paths as a gateway-local convenience.
+Use artifact IDs for durable file references. Local paths are scoped to the Gateway host.
 
 ## Turn capabilities
 
-Skills and MCP selections are sent separately from `input`:
+Send composer capability selections in `capabilities`, alongside `input`.
 
 ```json
 [
@@ -352,8 +351,7 @@ Skills and MCP selections are sent separately from `input`:
     "label": "weather",
     "kind": {
       "type": "skill",
-      "slug": "workspace/weather",
-      "sourceKind": "workspace"
+      "skillId": "w00000000000000000001"
     }
   },
   {
@@ -378,7 +376,23 @@ Skills and MCP selections are sent separately from `input`:
 ]
 ```
 
-Capability ids are client-generated stable ids for the turn. `label` is optional display text for timeline chips.
+Standalone skill and MCP capability IDs are client-generated stable IDs for the turn. `label` is optional display text for timeline chips.
+
+To build an App selection envelope, copy the App's installation ID and revision from the current workspace catalog.
+
+```json
+{
+  "id": "app:App000000000000000000",
+  "label": "Todo",
+  "kind": {
+    "type": "app",
+    "appId": "App000000000000000000",
+    "expectedRevision": 5
+  }
+}
+```
+
+For an Agent Plugin, use `type: "plugin"`, `pluginId`, and the `plugin:<id>` capability ID. Gateway resolves child components from the current installation. The parent envelope carries only the parent ID and expected revision. See [Apps API](/protocol/apps/lifecycle) and [Agent Plugins API](/protocol/packages).
 
 The gateway normalizes duplicate and invalid capability input before resolution. Accepted capabilities are reported with reason `explicit_composer_capability`; rejected capabilities include reasons such as `not_found`, `disabled_by_policy`, `validation_rejected`, `security_blocked`, `dependency_missing`, `catalog_missing`, `tool_missing`, or `provider_unsupported`.
 
@@ -566,7 +580,7 @@ Message edits and deletions are recorded in the canonical turn event stream. The
 | `turn/message/edited` | `TurnMessageEditedEvent` | An editable user message was replaced. |
 | `turn/message/deleted` | `TurnMessageDeletedEvent` | An editable user message was deleted. |
 
-The gateway also persists `NativeTerminalEffectsPrepared` in the agent durable-event stream when a turn schedules post-turn hook work or attached-task cleanup. This is an internal durable event rather than a live JSON-RPC notification. Its payload carries the immutable effect batch, gate, runtime generation, and effect identity; the terminal projection later makes eligible rows runnable. The generated `/schemas/agent_durable_event.json` schema contains this variant together with the other durable agent events.
+The gateway also persists `NativeTerminalEffectsPrepared` in the agent durable-event stream when a turn schedules post-turn hook work or attached-task cleanup. The event stays in the internal durable stream. Its payload carries the immutable effect batch, gate, runtime generation, and effect identity; the terminal projection later makes eligible rows runnable. The generated `/schemas/agent_durable_event.json` schema contains this variant together with the other durable agent events.
 
 Delta notifications include `stream`: `agent_message`, `stdout`, `stderr`, `tool_progress`, `file_change`, or `generic`.
 
@@ -645,3 +659,7 @@ When the prompt compiler runs, the `Turn` can receive a `prompt_manifest`:
 ```
 
 The manifest is metadata for auditing prompt shape. It does not contain the full prompt text.
+
+## Native context and service mode selections
+
+`TurnStartParams` can include `context_window`, `context_authority`, and `service_mode`. A chosen window is paired with the current model's authority proof. Omit the window for Auto. An explicit service mode is an object containing the admitted `id` and its model-bound `authority`; omission selects Standard. Send the picker choices from current [Provider API](/protocol/providers#native-model-metadata) metadata. Gateway validates and freezes the applicable limits and service behavior at launch.

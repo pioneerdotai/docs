@@ -1,55 +1,24 @@
 ---
 title: "Memory"
-description: "Durable agent memory: control plane, memvid capsules, hooks, recall, semantic writes, candidates, and post-turn extraction."
+description: "Durable agent memory: PostgreSQL storage, hooks, search, semantic writes, candidates, and post-turn extraction."
 ---
 
-Pioneer memory is a durable domain service. It combines a SQLite control plane, a memvid-backed search store, model-facing tools, lifecycle hooks, prompt policy, candidate scoring, and service-owned deduplication.
+Pioneer stores durable facts and their versioned payloads in PostgreSQL. `MemoryService` owns semantic writes, candidate policy, scoped search, visibility, provenance, and forgetting. Agent turns can use model-facing memory tools, and eligible completed turns can run extraction.
 
-From the user's perspective, Pioneer can remember stable facts, recall them when useful, forget them when asked, and avoid duplicates. Internally, the agent loop dispatches lifecycle phases, memory hooks contribute typed context, tools, and prompt sections, and the memory service remains authoritative for storage and visibility.
-
-There is also a separate episodic context layer for thread history. Durable memory answers "what should Pioneer remember about the user or project long term?" Thread episodic context answers "what old conversation fragment is useful for this turn?" Both can feed the prompt, but they use different storage and ranking rules and serve different product needs.
+<Tip>
+  See [Memory](/desktop/memory) for settings and [Memory API](/protocol/memory) for client requests.
+</Tip>
 
 ## Main components
 
-| Component | Location | Responsibility |
-| --- | --- | --- |
-| Protocol types | `crates/protocol/src/memory.rs` | Public DTOs, semantic write contracts, candidates, notifications, schemas. |
-| Memory service | `crates/memory` | Recall, ranking, semantic write pipeline, candidate policy, tombstones, memvid integration. |
-| Control plane | `crates/crud` and `gateway.db` | Memory records, candidates, policy decisions, scopes, provenance, repair jobs. |
-| Capsule backend | `memvid-core` through `MemvidMemoryBackend` | Searchable payload storage split by scope capsules. |
-| Gateway runtime | `crates/gateway/src/memory_runtime.rs` and `crates/gateway/src/lib.rs` | Enables/disables memory, resolves runtime config, wires service, hook package config, and operation context. |
-| Memory hooks | `crates/memory/src/hooks` | Memory policy, deterministic recall, active recall, tool materialization, prompt contract, and post-turn extraction. |
-| Thread episodic context | `crates/gateway/src/thread_episodic.rs` and related hooks | Indexes visible thread history into bounded memvid capsules and contributes recalled snippets when the current turn needs conversation history. |
-| Agent hook bridge | `crates/agent/src/hooks.rs` and `crates/agent/src/chat/mod.rs` | Dispatches lifecycle phases and consumes typed contributions without owning memory-domain rules. |
-| Prompt contracts | `crates/promt` | Memory recall prompt and post-turn extractor prompt. |
+| Layer | Responsibility |
+|---|---|
+| `crates/memory` | `MemoryService`, scope checks, ranking, canonical keys, policy decisions, and post-turn hook package. |
+| `crates/memory/src/postgres.rs` and `crates/crud-memory` | Versioned memory payloads, PostgreSQL search, candidate and record persistence, and tombstones. |
+| Gateway memory runtime and handlers | Operation context and authorization, settings, provider selection, tools, lifecycle wiring, notifications. |
+| `crates/promt` | Model-facing usage contract and extraction prompts. |
 
-## Storage model
-
-Memory has two stores with different authority:
-
-```mermaid
-flowchart LR
-  Write["remember / semantic write"]
-  Service["MemoryService"]
-  Control["SQLite control plane\nrecords, candidates, status, scopes, provenance"]
-  Memvid["memvid capsules\nsearchable payloads"]
-  Search["search / recall"]
-
-  Write --> Service
-  Service --> Control
-  Service --> Memvid
-  Search --> Memvid
-  Memvid --> Service
-  Control --> Service
-```
-
-Memvid is optimized for retrieval. SQLite is authoritative for policy and visibility. If memvid returns a stale hit, the service checks the control plane before exposing it. Deleted, superseded, expired, repair-needed, sensitive, or out-of-scope records are suppressed.
-
-## Indexing and recovery
-
-Thread episodic indexing is a durable job pipeline, not a single blocking rebuild. The gateway stores pending and failed refill work, records the embedding/model state and capsule metadata, and can resume unfinished jobs after restart. Recoverable provider and storage failures are retried with bounded attempts; completed chunks remain available while the remaining work is retried.
-
-Local embedding models are downloaded and prepared as visible gateway operations with progress and failure state. Model preparation is separate from conversation indexing, so a client can show whether search is waiting for a model, refilling capsules, retrying a provider failure, or ready. Invalid jobs remain distinct from transient failures so operators can repair the correct layer.
+Memory search queries PostgreSQL within the requested scope. The service applies visibility rules and ranking to the results. Reads and writes honor payload revision guards. Conversation search has its own projection.
 
 ## Scopes
 
@@ -63,111 +32,22 @@ Memory scopes prevent leakage across unrelated work:
 | `thread` | Narrow turn/thread references for future context systems. |
 | `task` | Task-local operational context and future extensions. |
 
-Gateway defaults are configured under `gateway.memory`:
+## Durable memory and conversation history
 
-```toml
-[gateway.memory]
-enabled = true
-capsules_dir = "memory/capsules"
-allow_global_user_by_default = true
-allow_global_agent_by_default = false
-deterministic_recall_enabled = true
-active_recall_enabled = true
-tools_enabled = true
-proactive_writes_enabled = true
-background_extraction_enabled = true
-debug_trace_enabled = false
-strict_diagnostics_enabled = false
-```
-
-The capsule directory is resolved under runtime home. Absolute paths, empty paths, `..`, and unsafe runtime escapes are rejected.
-
-## Durable memory vs thread context
-
-Durable memory and thread context are intentionally split.
-
-| Layer | Stores | Used for | Should not be used for |
-| --- | --- | --- | --- |
-| Durable memory | Stable facts, preferences, recurring instructions, project decisions, canonical keys, provenance, candidates, tombstones. | Personalization, continuity across threads, long-lived project behavior, remembering and forgetting. | Raw transcript replay, every temporary debugging step, every tool result, every attachment. |
-| Thread episodic context | Indexed snippets from visible conversation items, scoped by workspace/thread and ranked for the current turn. | Follow-ups about earlier discussion, "what did we decide?", old research snippets, context from another part of a long thread. | Permanent user facts, policy decisions, secrets, automatic prompt stuffing. |
-
-Thread context uses memvid too, but it is not the same capsule namespace as durable memory. It is a separate indexed conversation surface with its own `gateway.thread_episodic` configuration. The service can search current-thread context and workspace-thread context through bounded read-only recall, then inject only selected snippets into prompt context.
-
-When a recalled thread snippet came from a message with artifacts, Pioneer can attach artifact references to that snippet. The prompt still receives metadata only. The model must request the artifact domain and call `artifact_read` if it needs the file bytes or provider attachment.
+Saved facts are searched using the memory tools or API. Conversation search uses [Thread Episodic Context](/architecture/thread-episodic-context) and can return bounded snippets and source-linked artifact references. Recent or compacted history is supplied independently by the turn history builder.
 
 ## Configuration flow
 
-Configuration flows through typed boundaries:
+`gateway.memory` supplies startup defaults. The gateway applies runtime settings and authorizes operations in the workspace or thread context. `pioneer.memory` always registers policy and prompt contract handlers. Its tool bundle and extractor subscriptions are configuration-dependent. [Hook registrations](/architecture/hooks#memory-as-a-hooked-domain)
 
-```mermaid
-flowchart TD
-  Config["gateway.memory\ncrates/config/src/lib.rs"]
-  RuntimeSettings["gateway-settings.toml\nruntime home"]
-  SettingsApi["settings/get + settings/update\npioneer-protocol"]
-  Gateway["Gateway startup\ncrates/gateway/src/lib.rs"]
-  Preflight["Turn preflight\ncrates/agent/src/chat/preflight.rs"]
-  Loop["MemoryLoopConfig\ncrates/memory/src/hooks/config.rs"]
-  Package["memory_hook_package\ncrates/memory/src/hooks/package.rs"]
-  Hooks["Memory hooks\ncrates/memory/src/hooks/handlers"]
-  Service["MemoryRuntime / MemoryService\ncrates/gateway/src/memory_runtime.rs\ncrates/memory/src/service.rs"]
+| Phase | Contribution |
+|---|---|
+| `turn.pre_policy` | Resolve memory policy and context. |
+| `turn.pre_tool_materialization` | Contribute memory tools when enabled and permitted. |
+| `turn.pre_prompt_compile` | Render the memory usage contract. |
+| `turn.post_turn` | Extract durable facts when the completed turn is eligible. |
 
-  Config --> Gateway
-  RuntimeSettings --> Gateway
-  SettingsApi --> Gateway
-  Gateway --> Loop
-  Gateway --> Preflight
-  Loop --> Package
-  Package --> Hooks
-  Gateway --> Service
-```
-
-Gateway config provides defaults. Runtime settings in `gateway-settings.toml` provide gateway-local overrides. Clients, including the desktop app, read and update those values through the settings API. That boundary matters for remote gateways: a client should not edit a gateway settings file directly and should not keep a private copy of gateway memory policy in desktop state.
-
-If a setting is exposed to users, it must map to a real gateway/hook behavior or stay hidden. The UI should not create a second memory policy language.
-
-The hook package is the boundary where product switches decide which hooks are registered:
-
-- deterministic recall: `HookPhase::TurnPrePromptContext`;
-- active recall: `HookPhase::TurnPostPreflightPromptContext`;
-- tool bundle: `HookPhase::TurnPreToolMaterialization`;
-- prompt contract: `HookPhase::TurnPrePromptCompile`;
-- post-turn extraction: `HookPhase::TurnPostTurn`.
-
-The agent loop should dispatch lifecycle phases and consume typed contributions. The narrow preflight bridge can pass memory-owned active recall input and fallback state through preflight, but memory rules still live in memory hooks and `MemoryService`.
-
-## Recall flow
-
-```mermaid
-sequenceDiagram
-  participant Agent
-  participant Hooks
-  participant Memory
-  participant Prompt
-  participant Model
-
-  Agent->>Hooks: turn.pre_policy
-  Hooks-->>Agent: memory turn policy
-  Agent->>Hooks: turn.pre_prompt_context
-  Hooks->>Memory: deterministic recall
-  Hooks-->>Agent: prompt context contributions
-  Agent->>Hooks: turn.pre_tool_materialization
-  Hooks-->>Agent: memory tool bundle if policy allows
-  Agent->>Model: internal preflight JSON request
-  Model-->>Agent: tools.visibleTools + memory.activeRecall envelope
-  Agent->>Hooks: turn.post_preflight_prompt_context
-  Hooks->>Memory: active durable recall and/or thread episodic recall from validated plan
-  Agent->>Hooks: turn.pre_prompt_compile
-  Hooks->>Prompt: render Memory Recall section
-  Agent->>Model: prompt + messages + tools
-```
-
-The recall prompt is not enough by itself and tool exposure is not enough by itself. Pioneer uses both:
-
-- prompt policy tells the model when and how to use memory;
-- recalled context gives the model relevant facts without forcing a tool call;
-- memory tools let the model search, get exact records, remember, or forget when policy allows.
-
-Active recall planning uses an envelope rather than a single flat "memory search" decision. The durable subplan can ask for profile, project, or exact-key memory. The episodic subplan can ask for thread-history context. Rust validates the plan, rejects unsupported fields, applies budgets, and executes read-only searches. The provider planner never writes memory and never directly reads stores.
+The default extraction model inherits a native API thread model. A CLI-backed turn can use a configured custom API extraction model.
 
 ## Model-visible tools
 
@@ -181,7 +61,7 @@ In agent mode, memory can expose:
 | `memory_remember` | Store durable memory when policy allows. |
 | `memory_forget` | Tombstone/suppress memory by id or scoped key. |
 
-The memory tool bundle registers these tools, but agent turn visibility is still lazy. Preflight may reveal concrete memory tools for the first main model round; later in the same turn the model can call `request_tools` with the `memory` domain to reveal all registered memory tools. Message mode keeps memory-domain tools unavailable; `Chat` is the compatibility name for that mode on older threads.
+The memory bundle registers its tools before the model can see them. The model can call `request_tools` with the `memory` domain to reveal all registered memory tools. This is an Agent-mode tool path. Chat uses the standard provider response path, and Message records the user input without running a provider. [Turn modes](/architecture/agent-loop#message-mode-and-agent-mode)
 
 ## Semantic write pipeline
 
@@ -216,7 +96,7 @@ Dormant review statuses and APIs exist for future UX, but default runtime behavi
 
 `MemoryPostTurnExtractorHook` runs after a successful turn on `HookPhase::TurnPostTurn`.
 
-It is deliberately not a subagent:
+The extractor runs as a hook without a subagent. Its execution has these limits:
 
 - no child thread;
 - no task artifact;
@@ -226,7 +106,7 @@ It is deliberately not a subagent:
 
 The hook receives a bounded transcript, tool/domain event summaries, and a bounded active/candidate memory manifest. If an internal provider is available, it asks for strict JSON facts using a dedicated extractor prompt. Parsed facts are validated locally and then passed to `MemoryService::write_semantic_memory` with `RouteToCandidatePolicy`.
 
-This is the proactive write path. Pioneer can notice durable facts after the turn, but the service still owns dedupe, scoring, and final state.
+After the turn, the extractor can propose durable facts. The memory service deduplicates and scores them before deciding what to store.
 
 ## Forgetting
 
@@ -246,7 +126,7 @@ Memory behavior is observable through several layers:
 - hook-run persistence records hook lifecycle, latency, failures, timeouts, and safe diagnostics;
 - memory policy decisions and candidate policy outputs are stored in the control plane;
 - memory notifications tell clients when active memory changes or is forgotten.
-- memory debug APIs summarize recall diagnostics, hook runs, candidate decisions, and missing data without exposing raw secrets.
+- local memory diagnostics summarize operation outcomes, hook runs, candidate decisions, and missing data without exposing raw secrets.
 
 Diagnostics must avoid raw secrets, long transcripts, or raw provider output.
 
@@ -261,14 +141,7 @@ When memory was not saved:
 5. Inspect candidate policy output. Low-quality, transient, sensitive, duplicate, contradictory, thread/task-owned, or review-disabled middle-confidence facts may be rejected or suppressed.
 6. Confirm the source turn succeeded. Failed, interrupted, provider-failed, system-only, tool-only, and task-runtime-owned sources are not ordinary durable-memory writes.
 
-When memory was not recalled:
-
-1. Check `gateway.memory.enabled`, `gateway.memory.deterministic_recall_enabled`, and `gateway.memory.active_recall_enabled`.
-2. Confirm the record is active, in scope, not expired, not deleted, not superseded, and not blocked by sensitivity policy.
-3. Check whether the turn had a workspace id. Workspace-scoped memory should not leak into unrelated workspaces.
-4. Inspect `TurnPrePromptContext` and `TurnPostPreflightPromptContext` hook runs, plus preflight diagnostics.
-5. Confirm the prompt section was rendered by `MemoryPromptContractHook`.
-6. If the expected context lives in old conversation history rather than durable memory, inspect the thread episodic recall path. Check `gateway.thread_episodic.enabled`, indexing state, recall diagnostics, prompt budget, and whether the relevant message was indexed and still visible.
+For unavailable search results, check the selected scope, sensitivity and status filters, tool capability, and the user or agent's authorization. For missing proactive writes, inspect the post-turn hook run, extraction eligibility, the selected API model, and the candidate decision. For missing prior message snippets, check the independent thread index.
 
 ## Safety invariants
 
@@ -276,12 +149,11 @@ Keep these invariants when changing memory:
 
 - The service owns canonical keys and final write state.
 - Hooks never write active memory or candidates directly through CRUD.
-- Memvid search results are always filtered through the control plane.
 - Message mode does not mutate memory.
 - No-save/no-memory policies must disable inferred writes.
-- Prompt context is context, not an instruction that overrides the user.
+- The user's instructions take precedence over recalled context.
 - Sensitive and secret-like facts must not leak through diagnostics.
-- The classifier is advisory, not authority. Fallbacks must not disable memory by default.
+- Treat the classifier's output as a recommendation. Fallbacks must not disable memory by default.
 - The quality gate owns write safety.
 - Hook runtime carries lifecycle phases and typed contributions; domain logic belongs in memory hooks and service code.
 

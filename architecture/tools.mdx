@@ -7,17 +7,17 @@ description: "Built-in tools, dynamic tool bundles, routing, output policies, an
 
 Tool execution is protected by the turn permission and sandboxing system. Each turn carries an effective permission profile and a `TurnExecutionSecuritySnapshot`. The tools runtime evaluates side-effecting actions before execution, checks the relevant filesystem, network, and process policy, and then either executes, rejects, or opens a client approval request.
 
-The tools layer is where model output becomes a side effect. Reading a file, running a command, calling an MCP server, applying a patch, and using computer control all execute on the gateway host.
+Reading a file, running a command, calling an MCP server, applying a patch, and using computer control all execute on the gateway host.
 
 <Note>
-  A remote gateway means the tool runs on the remote host; a local gateway means it runs on the local host. Within that host, Pioneer applies turn permission profiles, resource policies, scoped approval grants, and the selected native or provider sandbox backend.
+  Whether the gateway is local or remote, Pioneer applies turn permission profiles, resource policies, scoped approval grants, and the selected native or provider sandbox backend.
 </Note>
 
 ## Why this layer exists
 
-Tools need a common runtime because Pioneer has several capability sources: built-ins, MCP servers, skills, and task orchestration. The model should not need to know which subsystem owns a tool. It should see a clean tool name, JSON schema, and result.
+The tool runtime presents built-ins, MCP tools, skills, and task tools to the model through the same interface. Each tool has a name, a JSON schema, and a result, regardless of which subsystem owns it.
 
-At the same time, Pioneer needs consistent behavior after execution: timeline events, model-visible output, storage output, recovery evidence, retries, and diagnostics. If every subsystem returned raw text directly to the model, context windows would explode and recovery would be unreliable.
+After a call, the runtime produces timeline events, output for the model and storage, and the records needed for recovery, retries, and diagnostics. Sending each subsystem's raw output to the model could exhaust the context window and make recovery unreliable.
 
 ## Runtime pieces
 
@@ -79,7 +79,7 @@ Scoped approvals can extend a restricted snapshot for the current invocation or 
 
 ## Built-in tools
 
-The core built-ins are intentionally small and always eligible for agent turns when tool calling is available:
+When tool calling is available, these built-ins are always eligible for agent turns:
 
 - `exec_command`
 - `write_stdin`
@@ -93,7 +93,7 @@ The core built-ins are intentionally small and always eligible for agent turns w
 - `read_skill`
 - `request_tools`
 
-Large domain tools are registered in the same router but hidden until turn preflight or an explicit `request_tools` call makes them visible.
+Large domain tools are registered in the same router but hidden until an explicit `request_tools` call makes them visible.
 
 | Domain | Tools |
 | --- | --- |
@@ -108,7 +108,7 @@ Shell execution uses unified sessions. `exec_command` can start a process and re
 
 One-shot shell invocations allow a five-second pipe-drain grace period after the child exits, times out, or reaches an output limit. This gives already-produced stdout and stderr time to reach the timeline. Reader cancellation ends the grace period even when a descendant keeps an inherited pipe open, so a leaked pipe cannot hold the invocation indefinitely. The stream and total-output budgets remain in force during the drain.
 
-Filesystem tools are intentionally direct: read files, list directories, search with grep-style behavior, and apply patches. Manual patch edits in Pioneer are routed through the patch tool path rather than ad hoc file rewriting. These handlers call the file policy checker before opening paths when a turn security snapshot is present.
+Filesystem tools read files, list directories, run grep-style searches, and apply patches. Manual patch edits in Pioneer are routed through the patch tool path rather than ad hoc file rewriting. These handlers call the file policy checker before opening paths when a turn security snapshot is present.
 
 `apply_patch` is the native mutator for structured file changes. It plans a bounded sequence of additions, replacements, deletes, and moves against a virtual workspace, checks file versions and target locks, commits the plan, and reports the resulting patch history. Provider-specific file tools are adapted to this path when the runtime supports it; a provider aggregate is kept distinct when exact native observation is unavailable. See [Patch history](/architecture/patch-history).
 
@@ -116,13 +116,11 @@ Filesystem admission also has a per-turn budget. The budget limits the amount of
 
 Web tools are optional at runtime and controlled by gateway configuration. They can search, fetch, and download with limits. They call the network policy checker before network access; downloads also call the file policy checker before creating the destination file.
 
-Computer use uses native automation/screenshot dependencies where available. It is part of the same tool router, not a special client-side channel, but the `computer_use` schema is hidden until preflight or `request_tools` reveals the `computer_use` domain.
+The tool router runs computer use through the host's automation and screenshot dependencies where available. The model calls `request_tools` for the `computer_use` domain to see the `computer_use` schema.
 
 ## Lazy visibility
 
 The router stores all specs for a turn, but the model only receives the currently visible subset.
-
-Turn preflight is the first visibility selector. It receives a compact `PreflightToolIndex`: `coreTools` plus concrete hidden-domain `candidateTools` with name, domain, short summary, and mutation flag. It does not receive full JSON schemas. The preflight output `tools.visibleTools` must be exact tool names from `candidateTools`, never domain names.
 
 `request_tools` is the in-turn expansion path. Its schema accepts:
 
@@ -133,7 +131,7 @@ Turn preflight is the first visibility selector. It receives a compact `Prefligh
 }
 ```
 
-`domains` is an enum: `memory`, `task`, `artifact`, or `computer_use`. The handler expands each requested domain to every registered and available tool in that domain, reports already-visible and unavailable tools, and returns a compact result without embedding hidden schemas. The agent loop applies the result before the next provider round and keeps visibility monotonic for the rest of the turn.
+`domains` is an enum: `threads`, `memory`, `task`, `artifact`, or `computer_use`. The handler expands each requested domain to every registered and available tool in that domain, reports already-visible and unavailable tools, and returns a compact result without embedding hidden schemas. The agent loop applies the result before the next provider round and keeps visibility monotonic for the rest of the turn.
 
 ## Dynamic tools
 
@@ -149,21 +147,31 @@ Dynamic tools do not bypass the router. They use the same runtime and output pro
 
 `task_result` is the task-domain read path for review content that is too large for one `task_wait` response or must be read again after recovery. It accepts the exact `candidateId` returned in `reviewRequired`, returns bounded text or JSON content with its byte count and hash, and returns a `nextCursor` when more content remains. The candidate id matters: a later revision creates a different candidate, so reading by task id could race with the review decision. The tool checks reviewer access and excludes extraction diagnostics, source runtime identifiers, host paths, and task configuration from the returned content.
 
-Dynamic extension tools that are not in the built-in domain map are independent of preflight domain selection and `request_tools`. If an MCP server or skill contributes a turn-specific tool, including through an explicit composer capability, the final visibility pass keeps it available as a dynamic extension when it is registered and has a handler.
+Dynamic extension tools that are not in the built-in domain map are independent of built-in domain disclosure. If an MCP server or skill contributes a turn-specific tool, including through an explicit composer capability, the final visibility pass keeps it available as a dynamic extension when it is registered and has a handler.
 
 Visibility is not authorization. A tool may be visible to the model and still require approval when called. The permission evaluator is the last policy gate before execution.
 
+## Browser work and inline HTML
+
+The bundled browser skill describes using `agent-browser` with the current runtime's command tool. Browser availability depends on the runtime, installed dependencies and active permission policy.
+
+The bundled HTML skill uses `html_preview` to capture a complete document in light and dark themes at 360, 768 and 1024 CSS pixels. The preview reports render diagnostics and image outputs when the selected execution supports them. `html_render` publishes the finished document and registers it durably. The client renders the document in an isolated webview with host theme tokens. JavaScript controls operate within the document.
+
+See `crates/gateway/src/message/html_tools`, `crates/gateway/src/browser_render.rs`, and the bundled `resources/skills/pioneer/html` contract.
+
 ## Output projection
+
+Trace the same invocation through its model response, timeline item, and retained result when changing output limits. A narrow display projection can be correct even if the model or result reader receives a different representation. Retry eligibility follows the execution outcome and evidence of side effects.
 
 A tool call produces more than one view of output. The model-visible view may be shorter or structured differently from the timeline view. Storage may keep full output, a summary, metadata only, or nothing depending on policy. Recovery evidence can include exit status, error class, retry hints, excerpts, and fingerprints.
 
-This matters because a large shell output or MCP response should not automatically flood the LLM context window. Tool authors should define output policies deliberately.
+Set an output policy that caps how much shell or MCP output enters the model context.
 
 ## Retry and recovery
 
 Tool failures are normalized into `ToolOutcome` with status and error class. Recoverable errors can trigger another provider round with a retry instruction. Fatal errors are surfaced to the model or fail the turn depending on context.
 
-The agent does not blindly retry forever. Retry decisions are constrained by per-episode and per-tool budgets, and the tool loop itself has a separate round/call budget.
+Retries consume per-episode and per-tool budgets. The tool loop also has a separate budget for rounds and calls.
 
 ## What not to put here
 

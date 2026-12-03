@@ -1,11 +1,11 @@
 ---
 title: "CLI Runtime Architecture"
-description: "How Pioneer drives Codex and Claude CLI agent runtimes without treating them as provider adapters."
+description: "How Gateway runs Codex, Claude Code and OpenCode sessions and projects native events into Pioneer turns."
 ---
 
-CLI-backed agent runtimes let Pioneer delegate a turn to a local CLI application that has its own native thread, model selection, approval flow, and event stream. The committed adapters cover Codex CLI and Claude Code through `crates/cli-agent-runtime` and `crates/gateway/src/cli_runtime/*`.
+CLI-backed agent runtimes let Pioneer delegate a turn to a local CLI application that has its own native thread, model selection, approval flow, and event stream. The Gateway integrates Codex CLI, Claude Code, and OpenCode. Codex and Claude have adapters in `crates/cli-agent-runtime`. Gateway implements the OpenCode server adapter in `crates/gateway/src/cli_runtime/opencode_session.rs`.
 
-This layer is intentionally separate from `crates/provider`. A provider adapter turns a normalized `ChatRequest` into a remote model API call. A CLI runtime is a process/session integration: Pioneer starts or resumes a native runtime thread, maps runtime events into Pioneer timeline items, handles approval and input requests, and persists enough binding state to recover after gateway restart.
+An adapter in `crates/provider` turns a normalized `ChatRequest` into a remote API call. For a CLI turn, Pioneer starts or resumes a native session and converts runtime events to timeline items. It also handles approvals and input requests and saves the binding for recovery after a Gateway restart.
 
 ## Responsibilities
 
@@ -19,7 +19,7 @@ This layer is intentionally separate from `crates/provider`. A provider adapter 
 
 ## Why it is not a provider
 
-Provider adapters are stateless request translators from Pioneer's perspective. A CLI runtime is stateful and session-oriented. It may have:
+Pioneer's API-backed agent loop builds each provider request. Individual providers can also return continuation data. In a CLI-backed turn, the runtime owns the native conversation and exposes its session operations to Gateway. It may have:
 
 - a native thread id separate from the Pioneer thread id;
 - a native turn id separate from the Pioneer turn id;
@@ -66,7 +66,7 @@ For a runtime that exposes native thread operations, a new binding calls `start_
 
 Claude's provider session identity is prepared and persisted before process allocation. A reload reuses the stored UUID instead of minting a new conversation. For Codex, the native thread id is a continuation detail consumed when a process is started or resumed; changing that id alone does not require a new process generation.
 
-The invariant is strict: a Pioneer thread cannot silently move between runtime instances or workspace ids. If an existing binding says the thread belongs to runtime `A`, a request for runtime `B` fails instead of rewriting lineage.
+A thread binding fixes the runtime instance and workspace. If a thread is bound to runtime `A`, the Gateway rejects a request to run it on `B`.
 
 ## Turn binding
 
@@ -83,7 +83,7 @@ A CLI-backed turn persists:
 - model, cwd, sandbox, approval policy;
 - serialized input mapping.
 
-This binding lets restart recovery reason about a turn that was in progress when the gateway stopped. It also lets client operations such as steering or request response route to the native turn rather than guessing from the active UI state.
+After restart, recovery uses the binding to identify the interrupted turn. Steering and approval responses also use it to target the corresponding native turn.
 
 ## Continuation across execution segments
 
@@ -101,13 +101,15 @@ CLI runtime turns still start with Pioneer's `TurnPermissionProfileSelection`. T
 | `auto_accept_edits` | `on-request` | `acceptEdits` | Codex uses `on-request` as a stricter fallback because it does not expose a separate auto-accept-edits policy. |
 | `supervised` | `on-request` | `default` | Exact mapping. |
 
+OpenCode maps `full_access` to `allow`, `auto_accept_edits` to `auto_accept_edits`, and `supervised` to `ask`.
+
 This mapping lives in `crates/gateway/src/cli_runtime/permissions.rs`. Runtime-specific pending requests are still exposed through the CLI runtime request surface and resolved with `cli_runtime/request/respond`. Native tool permission requests from Pioneer's ordinary tools runtime use the turn permission surface described in [Permission System](/architecture/permissions).
 
 ## Event projection
 
 Codex app-server notifications and Claude CLI events are decoded in `crates/cli-agent-runtime` and projected by the gateway. Projection turns runtime-native events into Pioneer-visible timeline rows, system events, pending request snapshots, approval rows, and terminal turn state. The event receiver used depends on the runtime adapter: Codex retains its typed native channel, while the shared channel carries provider-neutral events.
 
-Clients consume Pioneer projections, not Codex JSON. Runtime-specific raw payloads may be preserved for diagnostics, but UI state should use protocol DTOs. Desktop, mobile, and custom clients then share one surface even if the native runtime changes its event format.
+Desktop, mobile, and custom clients build UI state from Pioneer's protocol DTOs. Pioneer may retain raw runtime payloads, including Codex JSON, for diagnostics. Clients can keep using the same DTOs if the native runtime changes its event format.
 
 ## Pending requests
 
@@ -116,6 +118,8 @@ CLI runtimes can block on requests that need user action. Pioneer models those a
 The gateway forwards responses to the active runtime session with the native request id. Request resolution should be idempotent from the client perspective: once a request is resolved, clients should stop showing it as actionable even if older timeline rows are still visible.
 
 ## Startup and recovery
+
+To investigate a failure after admission, first locate `turn_start_cli_runtime` in `crates/gateway/src/message/turn_handlers.rs`. Follow the persisted native binding and the runtime that owns the session. A Pioneer thread ID selects the conversation, while a native thread ID selects the external runtime state to resume. Tests in Gateway `message/tests.rs` include recovery with an invalid durable working directory.
 
 `scan_cli_runtime_turn_recovery` scans persisted CLI runtime turn bindings with `starting` or `running` status. It then compares each binding with the current runtime catalog.
 
@@ -127,13 +131,13 @@ Recovery outcomes are:
 | `Blocked` | Same-turn resume is possible after the user fixes a missing runtime, disabled runtime, missing binary, auth requirement, spawn failure, unsupported version, or runtime error. |
 | `Ignored` | The Pioneer turn is no longer in progress or the turn row is missing. |
 
-Blocked recovery includes `TurnBlockedResumeMetadata` with a reason class, human message, requirements, and a `turn.resume:<turn_id>` resume command. This is how a restarted gateway can present an actionable recovery state instead of failing a turn silently.
+Blocked recovery includes `TurnBlockedResumeMetadata` with a reason class, human message, requirements, and a `turn.resume:<turn_id>` resume command.
 
 Codex recovery can receive a JSONL-RPC response or notification larger than the normal in-memory frame budget. The runtime first admits the frame to a bounded disk spool, then decodes only the fields needed for recovery and omits unbounded payloads from the projected event. Recovery frames can also request `exclude_turns` so a history snapshot does not replay turns that Pioneer already owns. The spool and decoder remain bounded by the runtime's native event budget; an invalid or exhausted budget fails closed instead of handing an unbounded frame to the gateway.
 
 ## Settings and model selection
 
-Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, optional shadow home path, and optional compaction model override. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed, then supports Codex and Claude instances through the same settings contract.
+Gateway settings expose CLI runtime instances under `cli_runtimes`. Each instance has an id, kind, display name, enabled flag, binary path, home path, optional shadow home path, and optional compaction model override. The gateway migrates the legacy singleton Codex setting into the multi-runtime shape when needed, then supports Codex, Claude, and OpenCode instances through the same settings contract.
 
 Runtime network routing is also gateway-owned. A workspace can assign a validated HTTP or SOCKS proxy to a runtime. The gateway uses it when starting the native process and when probing runtime account or MCP readiness, while keeping proxy credentials out of client payloads and diagnostics.
 
@@ -155,7 +159,7 @@ Support is capability-driven. A runtime can be listed while a specific operation
 
 ## Failure modes
 
-Developers should handle these as first-class states:
+Distinguish these failures in the client.
 
 - binary missing or configured path invalid;
 - runtime needs authentication;
@@ -166,8 +170,6 @@ Developers should handle these as first-class states:
 - pending request response targets a stale request;
 - gateway restarts with persisted running turns;
 - model selector displays a runtime whose status is degraded.
-
-Do not collapse these into one generic provider error. They imply different user fixes and different recovery behavior.
 
 ## Developer rules
 
@@ -185,5 +187,5 @@ Do not collapse these into one generic provider error. They imply different user
 - [Permission System](/architecture/permissions) explains Pioneer turn permission profiles, security snapshots, sandbox mapping, and approval/audit semantics.
 - [Provider System](/architecture/providers) explains why ordinary API providers are separate.
 - [Client Architecture](/architecture/clients) explains how desktop and mobile consume runtime projections.
-- [Persistence Layer](/architecture/persistence) explains why bindings are stored in `gateway.db`.
+- [Persistence Layer](/architecture/persistence) explains why bindings are stored in Gateway PostgreSQL.
 - [CLI Runtime API](/protocol/cli-runtime) lists the protocol surface.

@@ -3,11 +3,7 @@ title: "Prompt And Context"
 description: "How Pioneer builds conversation history, compiles system prompts, and sends model input."
 ---
 
-Prompt construction is split across two layers:
-
-The gateway decides which previous conversation messages should be included. The agent compiles the system prompt and current turn runtime context. The provider adapter then maps the common `ChatRequest` into the provider-specific API shape.
-
-This split is deliberate. Conversation history is durable thread state, so the gateway owns loading, summarizing, and truncating it. Runtime instructions are turn-scoped, so the agent owns skills, memory prompt context, permission guidance, retry instructions, task orchestration policy, and runtime facts. Provider adapters should only translate the already-built request into API-specific payloads.
+Gateway assembles authorized conversation history and compacts eligible older entries. For a native API Agent turn, the agent prepares two inputs for the provider: governing instructions and a message list containing history and the current input. The provider adapter maps both inputs and the callable tool schemas to its API.
 
 <Tip>
   If you are debugging "why did the model say that?", start here, then inspect the turn's `PromptManifest`, the thread history, and the provider request shape described in [Provider System](/architecture/providers).
@@ -15,91 +11,34 @@ This split is deliberate. Conversation history is durable thread state, so the g
 
 ## Why prompt compilation is a separate crate
 
-Prompt behavior changes the product more than most internal refactors. Small wording changes can affect tool use, recovery, task delegation, and user trust. Keeping prompt compilation in `pioneer-promt` makes it testable and reviewable as its own layer instead of hiding it in the middle of the agent loop.
+`pioneer-promt` compiles the prompt independently of the agent loop. This lets developers test changes to tool instructions, recovery, and task delegation in the compiler.
 
-The compiler also gives Pioneer stable/dynamic prompt separation. Stable sections can be fingerprinted and potentially cached by providers. Dynamic sections can change between rounds when skills, retry instructions, continuation hints, or runtime facts change.
+The compiler labels sections stable or dynamic and records their fingerprints. The instruction delivery plan independently assigns their channel. A section labeled dynamic can still govern the provider request, as the Tasks and Subagents policies do.
 
 ## Conversation history
 
-Historical context is loaded by `MessageProcessor::load_conversation_history` in `crates/gateway/src/message/provider_handlers.rs`.
+Gateway assembles authorized history for the selected execution. For native API turns, it resolves the model's admitted input and output limits, explicit context choice, and applicable compaction model. History preparation accounts for the current input and retained turn context along with prior messages.
 
-The gateway loads up to 200 completed conversation entries from `CrudStore::get_thread_conversation_history`. It also loads the thread summary if one exists. Token counting uses `tiktoken-rs` with `cl100k_base` as a provider-agnostic approximation.
+`crates/compaction` owns history measurement, eligible-prefix selection, and summary processing. Gateway's `crates/gateway/src/compaction` code loads persisted context, coordinates preparation and background work, and stores coverage and checkpoints. Frozen manifests capture inputs for an admitted compaction attempt, while the hot conversation window protects recent messages. Summary validation and bounded retry preserve durable continuation state. A subsequent request reconstructs the prompt using compatible summary coverage and the remaining history.
 
-The budget is derived from gateway thread config:
-
-```text
-history_budget = max_context_tokens - response_reserve_tokens
-```
-
-If the estimated history is under 80% of that budget, Pioneer sends the existing summary plus all loaded entries. If it reaches 80%, the gateway asks the configured summary model, or the thread model if no summary model is configured, to compress the conversation into roughly 10% of the history budget.
-
-If compression succeeds, the model receives one system message:
-
-```text
-Summary of earlier conversation:
-...
-```
-
-If compression fails, the gateway falls back to truncating recent turns to fit the budget.
-
-The compression policy optimizes for continuity over raw transcript length. Once a thread becomes too large, sending every old message is less useful than preserving decisions, file paths, user corrections, and unresolved work in a compact summary. The summary is stored on the thread and reused on later turns.
-
-When a retained history message had artifacts attached, Pioneer can append a compact artifact-reference block to that same provider message. The block lists metadata only, such as artifact id, version id, display name, kind, MIME type, size, and role. It does not include file bytes and it does not create a global "all artifacts in this thread" section.
-
-That placement is intentional. If the old message says "what car is this?" and has `car.jpg`, the reference belongs right next to that message. If the same thread also has 100 unrelated screenshots, those screenshots should not appear in the prompt unless their own messages are included or recalled.
+Foreground history preparation uses the request's interactive database scope. Post-turn history checks and optional compaction use maintenance scope. See [Persistence Layer](/architecture/persistence) for frozen-input retention and [Settings API](/protocol/settings) for model selection.
 
 ## Prompt compiler
 
-The system prompt compiler lives in `crates/promt`. The crate name is intentionally `promt` in the current workspace.
+To trace how Pioneer builds the prompt, start with the native Agent-mode path in `crates/agent/src/chat/mod.rs`. `execute_chat_turn_flow` selects the standard response path for Chat, which does not run the Agent-mode tool loop. Follow [CLI runtime](/architecture/cli-runtime) when the native CLI session owns conversation context.
 
-`compile_prompt` receives `PromptCompileInput`:
+In `crates/agent/src/chat/mod.rs`, `compile_agent_instruction_delivery_plan_with_prompt_root` calls `compile_prompt` with `AssistantFull`, the runtime-home prompt root, resolved skill descriptions and exact references, plus runtime sections. The native path enables Tool Recovery, HTML, Tasks, Subagents and Threads guidance. It passes `None` for `retry_instruction` and `extra_system`. Recovery can request continuation guidance through its own input.
 
-| Input | Meaning |
-|---|---|
-| `workspace_root` | Bootstrap root where canonical prompt files are read. In the main agent flow this is the gateway runtime home from `home_directory`. |
-| `profile` | Prompt profile: full, minimal, or none. Agent turns use `AssistantFull`. |
-| `skills_prompt` | Dynamic skills section built after skill resolution. |
-| `retry_instruction` | Dynamic instruction inserted after recoverable tool failures or loop budget exhaustion. |
-| `include_tool_recovery_policy` | Adds stable tool failure recovery instructions. |
-| `include_task_orchestration_policy` | Adds task/subagent orchestration guidance when task tools are available. |
-| `continue_generation_hint` | Adds continuation guidance during recovery. |
-| `dynamic_context` | Dynamic context contributed by hook-driven domains and runtime systems. |
-| `extra_system` | Runtime facts such as local date/time and OS. |
-| `limits` | Character budgets for bootstrap files. |
+The helper passes the resulting `CompiledPromptBundle` to `compile_instruction_delivery_plan` in `crates/promt/src/instruction_delivery.rs`. That function assigns each section a channel, scope and trust classification and renders `provider_instructions` and `turn_context` separately.
 
 ## Prompt sections
 
-The compiler builds ordered sections:
+| Delivery channel | Examples | Request location |
+| --- | --- | --- |
+| Provider instructions | Identity and safety, runtime-home bootstrap files, the effective thread-tree AGENTS.md, memory usage contract, Tasks and Subagents policy | `compiled_prompt_payload_from_delivery_plan` copies `provider_instructions.text` into both `CompiledPromptPayload.stable_system_text` and `full_system_text`. `dynamic_system_text` is empty for this path. The adapter maps that payload to its provider API. |
+| Turn context | Skill cards and internal references, selected capabilities, current permission guidance when applicable, the hidden-tool catalog and continuation context | `prepare_context_metadata` combines the planned context with execution facts from `native_turn_context`, including the date and UTC offset, current directory, permission scope and conversation IDs. The agent projects it into the current user-role input with a `<pioneer_turn_context>` block followed by the user's message. This goes in `ChatRequest.messages`. |
 
-| Section | Stability | Source |
-|---|---|---|
-| Identity | Stable | Built-in identity base. |
-| Safety | Stable | Built-in safety lines. |
-| Soul Core | Stable | `SOUL.md` from runtime home when present. |
-| Identity Core | Stable | `IDENTITY.md` from runtime home when present. |
-| User Persona | Stable | `USER.md` if present. |
-| Tool Recovery Policy | Stable | Built-in policy when enabled. |
-| Current Permissions | Dynamic | Turn permission guidance rendered when the effective profile is restricted or narrowed. |
-| Task Orchestration | Dynamic | Built-in policy when task tools are materialized. |
-| Memory Recall | Dynamic | Memory prompt contract rendered from hook prompt context when memory policy allows it. |
-| Artifact References | Dynamic | Short policy section rendered only when the current compiled prompt contains artifact refs. |
-| Hidden Tool Domains | Dynamic | Compact `request_tools` catalog listing hidden domain names and exact tools when tool calling is enabled. |
-| AGENTS.md | Dynamic | Effective thread-tree AGENTS.md rendered by the AGENTS.md prompt hook when an active file exists. |
-| Recovery Continuation | Dynamic | Built-in continuation hint when requested. |
-| Skills Runtime | Dynamic | Active skills prompt for the turn. |
-| Retry Instruction | Dynamic | Tool retry or final-answer instruction. |
-| Dynamic Context | Dynamic | Optional caller-provided context. |
-| Extra System | Dynamic | Current runtime date/time and OS. |
-
-Stable and dynamic sections are rendered separately. The final prompt is:
-
-```text
-stable_system_text
-PROMT_CACHE_BOUNDARY
-dynamic_system_text
-```
-
-The provider receives both the split form and `full_system_text` through `CompiledPromptPayload`. Adapters can use this to support provider-side prompt caching where available.
+For retry and final-answer guidance during later rounds, the native loop persists the runtime context observation and appends a user-role message to the round history. The compiler's `retry_instruction` input stays unset on this path. See [Tool loop guard](/architecture/agent-loop#tool-loop-guard).
 
 ## Bootstrap files
 
@@ -132,36 +71,39 @@ Each file is budgeted with a maximum per-file character limit and a total charac
 
 ## Skills prompt
 
-Skills are resolved before prompt compilation. `pioneer-skills` builds a compact `[Skills]` section listing active skills, their exact `read_skill` slug, and their descriptions.
+Skills are resolved before prompt compilation. Ordinary packages get compact cards, including for path matches. A selected catalog-hidden package such as `pioneer/tasks` contributes a budgeted exact reference in `[Internal Skill References]`. Inline agent skill cards identify the active immutable version. The model uses the exact `skill:<skill_id>` reference with `read_skill` to read the selected instructions. [Skill resolution](/architecture/skills#turn-resolution)
 
-Composer-selected skills stay compact. They do not expand the full `SKILL.md` body into the prompt; the model must call `read_skill` with the exact slug before following specialized instructions. Full skill bodies are only eligible for path-matched skills when few skills are active and the prompt budget allows it. If the prompt budget is tight, the section includes a `read_skill` hint so the model can load exact skill instructions on demand.
+### Replaying a skill card after compaction
+
+Suppose the first turn includes an ordinary package card for skill A, and the next turn selects ordinary package skill B. Both cards fit their turn’s prompt budget. While the exact earlier inventory is present in model-facing history, the current bounded slice for B replaces A's slice. If the selection stays the same on the following turn, the agent can omit the repeated card while it can still verify the earlier announcement from retained input metadata. These changes affect the input context. The provider instructions can stay the same.
+
+If compaction removes the earlier announcement for B, a later message that omitted the card cannot establish the baseline on its own. The agent sends the current card again so the model has its exact `skill:<skill_id>` reference. The check uses retained model-facing messages and application metadata, so a summary or a delimiter typed by the user cannot establish the baseline. See `retained_inventory_bundle` and the test `retained_input_metadata_drives_inventory_delta_without_trusting_user_delimiters` in `crates/agent/src/chat/mod.rs`.
 
 ## Memory prompt
 
-Memory prompt content is contributed through hooks, not hard-coded in the compiler. In agent mode, memory hooks can:
+In Agent mode, memory hooks contribute the usage contract and can:
 
-- classify the turn memory policy;
-- recall deterministic and active memory context;
-- register memory tools when policy allows them; visibility is selected separately by preflight or `request_tools`;
+- resolve the turn memory policy;
+- register memory tools when policy allows them; visibility is selected separately by `request_tools`;
 - render the `Memory Recall` section before prompt compilation.
 
 The rendered memory section tells the model how to use memory proactively, when to search, when to write, when to forget, and what not to store. Recalled facts are marked as context rather than instructions. Current user instructions override recalled memories.
 
-The post-turn extractor uses a separate prompt renderer. It is not the main assistant prompt and does not include model-facing memory tools. Its job is to return strict JSON facts for the memory service after a completed turn.
+After a turn completes, the extractor returns facts as strict JSON for the memory service. It uses its own prompt renderer and runs without the main assistant prompt or model-facing memory tools.
 
 ## Thread context prompt
 
-Thread episodic recall is separate from ordinary retained history. Retained history is loaded directly from recent completed conversation entries. Thread context is searched from indexed conversation snippets and injected only when recall decides a snippet is useful.
+Thread episodic recall is separate from ordinary retained history. Retained history is loaded directly from recent completed conversation entries. Agent turns can search indexed conversation snippets on demand through the threads tool domain.
 
-When thread context appears in the prompt, it is rendered as compact context, not as a replacement for conversation history. A recalled snippet includes provenance such as thread, turn, item, chunk, source, and boundary. If that snippet came from a message with artifacts, Pioneer renders a scoped artifact block for that snippet, for example "available artifacts for this recalled thread context item." The model can then tell which artifacts belong to which recalled fragment.
+Thread search returns bounded fragments with source provenance. Related artifact references stay attached to their source.
 
-The prompt should never contain a loose pile of artifact refs without the message or snippet they came from. Without that source text, the model cannot know why a file matters.
+Keep each artifact reference with its source message or snippet so the model can tell why the file is relevant.
 
 ## Artifact reference prompt
 
 Artifact refs in prompt context are an invitation to inspect a file, not the file itself.
 
-When compiled prompt content includes one or more artifact refs, Pioneer adds a dynamic artifact-reference policy section. That section tells the model that:
+When retained history or a hook context contribution contains recognized artifact references, the native path can add an `Artifact References` policy section to the provider instructions. That section tells the model that:
 
 - historical artifact refs are metadata only;
 - if it needs file content, it should request the hidden `artifact` tool domain;
@@ -169,7 +111,7 @@ When compiled prompt content includes one or more artifact refs, Pioneer adds a 
 - it should not ask for every artifact just because refs exist;
 - it should answer from conversation history when the file itself is unnecessary.
 
-The section is omitted when there are no artifact refs in the compiled prompt. A model should not be told to use `artifact_read` when there is nothing available to read.
+This check covers inline references in history and hook context. Current-turn file attachments follow the attachment path described in [Artifacts](/architecture/artifacts).
 
 ## AGENTS.md prompt
 
@@ -179,9 +121,9 @@ If no active file exists in the thread's folder ancestry, the hook contributes n
 
 ## Tool definitions are separate
 
-Tool definitions are not embedded as prompt prose. The agent passes model-visible tool definitions in `ChatRequest.tools`. The prompt can explain recovery or task orchestration policy, but the callable JSON schema for tools goes through the provider tool-calling interface.
+Tool definitions are not embedded as prompt prose. The agent passes model-visible tool definitions in `ChatRequest.tools`. The native Agent prompt includes Tasks and Subagents policy independently of tool availability. The router and the schemas in the provider request determine which tools are exposed for the round. Runtime authorization still governs calls.
 
-This separation prevents two common bugs. A tool does not become callable because its name appears in prompt text, and removing it from the model-visible tool list removes the capability instead of changing only an instruction sentence. The tool router enforces availability; see [Tools System](/architecture/tools).
+The tool router exposes only the tools in the model-visible list. To remove a tool capability, update that list. See [Tools System](/architecture/tools).
 
 The `Hidden Tool Domains` prompt section is only a compact catalog for `request_tools`. It lists domains such as `memory`, `task`, `artifact`, and `computer_use` with their exact tool names so the model knows which domain to request if a needed hidden tool is not currently visible. It does not include JSON schemas and does not make those tools callable by itself.
 
@@ -191,17 +133,15 @@ MCP follows the same boundary. Composer-selected MCP servers and tools do not cr
 
 For restricted or narrowed permission profiles, the agent adds a dynamic `Current Permissions` section. It summarizes the selected mode and the action categories that may require approval, such as file writes, shell commands, network access, task/subagent launches, or other external actions.
 
-This section is guidance for the model, not the enforcement mechanism. Enforcement happens in `pioneer-tools` through `PermissionEvaluationContext` before a tool action executes. The prompt section exists so the model can avoid unnecessary blocked actions and continue with allowed alternatives when the user denies a request.
+The delivery plan places this guidance in the turn context. Enforcement happens in `pioneer-tools` through `PermissionEvaluationContext` before a tool action executes. The prompt section exists so the model can avoid unnecessary blocked actions and continue with allowed alternatives when the user denies a request.
 
 The default unconstrained `full_access` profile does not render this section.
 
 ## Prompt manifest
 
-Every prompt compilation emits a `PromptManifest` durable event with compiler version, profile, section ids, stable/dynamic/full fingerprints, and diagnostics. The gateway persists this metadata on the turn through `CrudStore::update_turn_prompt_manifest`.
+The agent emits `PromptManifestCompiled` for the initial native Agent bundle and when the round path recompiles it. Gateway persists the manifest on the turn through `CrudStore::update_turn_prompt_manifest`. It records the compiler version, section IDs, bundle fingerprints and diagnostics such as missing or truncated bootstrap files.
 
-The manifest is the audit handle. It tells a developer which prompt shape was sent, whether bootstrap files were missing or truncated, and whether dynamic sections changed between provider rounds.
-
-The manifest intentionally stores metadata rather than turning the prompt into the only source of truth. The actual behavior is the combination of prompt sections, conversation messages, tool definitions, provider adapter behavior, and runtime policies.
+The manifest describes compilation. To check delivery, inspect the plan's provider instruction section IDs and the projected turn input in history. To check what the model could call, inspect the round's tools. A change to a bundle fingerprint can come from turn context while the provider instruction text remains the same.
 
 ## Common debugging path
 
@@ -209,9 +149,9 @@ When model behavior looks wrong, check these in order:
 
 1. Was the thread in `chat` or `agent` mode? See [Agent Loop](/architecture/agent-loop).
 2. Was history compressed or truncated by the gateway?
-3. Which prompt sections appear in the `PromptManifest`?
+3. Which sections were compiled, and which reached the provider instructions or the projected turn input?
 4. Were relevant skills resolved, disabled, or non-implicit? See [Skills Architecture](/architecture/skills).
-5. Did memory hooks contribute recall context or memory tools? See [Memory Architecture](/architecture/memory).
+5. Did memory hooks contribute the memory contract or tools? See [Memory Architecture](/architecture/memory).
 6. Which tools were model-visible for that provider round? See [Tools System](/architecture/tools).
 7. Which permission profile and execution security snapshot were active, and did the model receive a `Current Permissions` section? See [Permission System](/architecture/permissions).
 8. Did the provider adapter map `compiled_prompt` in the expected way? See [Provider System](/architecture/providers).
@@ -226,4 +166,4 @@ When model behavior looks wrong, check these in order:
 - [Thread Episodic Context](/architecture/thread-episodic-context) explains recalled conversation snippets and artifact refs.
 - [AGENTS.md Architecture](/architecture/agents-md) explains the thread-tree instruction hook.
 - [Skills Architecture](/architecture/skills) explains the skills prompt.
-- [Tasks And Subagents](/architecture/tasks) explains why task orchestration can add prompt policy.
+- [Tasks And Subagents](/architecture/tasks) explains how callable task tools are exposed.

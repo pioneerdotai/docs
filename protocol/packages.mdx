@@ -1,0 +1,26 @@
+---
+title: "Agent Plugins API"
+description: "Upload, preview, install, update, and manage workspace Agent Plugins."
+---
+
+Agent Plugins install skills and MCP components into a workspace. Request and response types live in [`crates/protocol/src/plugins.rs`](https://github.com/pioneerdotai/pioneer/blob/main/crates/protocol/src/plugins.rs). For installable Apps, including their views and runtime, use the [Apps API](/protocol/apps/lifecycle).
+
+## Package uploads
+
+Use the [Skills upload transport](/protocol/skills#upload-flow) with `purpose: "plugin"`. After upload finishes, pass the resulting `upload_id` to preview. Use the fingerprint from that preview when you install or update the Plugin.
+
+## Plugin methods
+
+| Method | Params | Purpose |
+|---|---|---|
+| `plugins/preview` | `PluginsSourceParams` | Inspect the uploaded Plugin and its components. |
+| `plugins/install` | `PluginsInstallParams` | Install a package against the expected fingerprint. |
+| `plugins/update` | `PluginsUpdateParams` | Update a known revision with confirmation. |
+| `plugins/remove` | `PluginsRemoveParams` | Remove a Plugin. |
+| `plugins/retry` | `PluginsRetryParams` | Retry an eligible lifecycle operation. |
+| `plugins/continue` | `PluginsContinueParams` | Continue a recorded operation. |
+| `plugins/set_enabled` | `PluginsSetEnabledParams` | Set package or component policy. |
+| `plugins/list` | `PluginsListParams` | List workspace Plugins. |
+| `plugins/details` | `PluginsDetailsParams` | Read a Plugin and its component status. |
+
+Observe `plugins/changed` and refresh the workspace Plugin projection. Read the latest revision before sending a mutation. See [Agent Plugins](/plugins/overview) for package installation and composition.

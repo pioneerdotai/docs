@@ -5,7 +5,7 @@ description: "Reading, saving, deleting, resolving, and observing thread-tree sc
 
 The AGENTS.md API manages persistent instruction files attached to the thread tree. A file can exist at the workspace root or inside a thread folder. Threads use the nearest active file from their folder ancestry.
 
-The methods live under `thread/agents_doc/*` because AGENTS.md is part of the workspace thread tree, not the artifact store. Payloads use `snake_case` field names.
+Use `thread/agents_doc/*` to manage instructions for the workspace thread tree. Payload fields use `snake_case`.
 
 ## Methods
 
@@ -139,7 +139,7 @@ Response:
 }
 ```
 
-`explicit` can be absent when the requested scope has no local file. `effective` can be absent when no active file exists in the scope ancestry.
+`explicit` can be absent when the requested scope has no local file. `effective` can be absent when neither the requested scope nor its ancestors have an active file.
 
 For the root scope, omit `folder_id`:
 

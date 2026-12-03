@@ -1,0 +1,32 @@
+---
+title: "Example Apps"
+description: "Use the Todo tutorial, Pioneer Sheets, and Terminal to see different ways to build an App."
+---
+
+<span id="counter-workshop" />
+
+## Todo
+
+Choose a lesson and start with an empty directory.
+
+| Lesson | What you write |
+| --- | --- |
+| [Next.js with the App SDK](/develop-apps/first-app) | A Next.js App Router view and a Node backend that uses Pioneer SDK authentication and Host calls |
+| [Python with raw Host API](/develop-apps/first-app-python) | A Python HTTP backend and a browser module that uses the scoped view URL |
+| [TypeScript with raw Host API](/develop-apps/first-app-typescript) | A Node backend written in TypeScript with explicit request authentication and Host calls |
+
+Each lesson builds a personal list with persistent state. Create a todo from chat, complete it in the view, then read the updated record through MCP.
+
+<span id="source-layout" />
+
+## Sheets
+
+Sheets is a collaborative document App. Its editor and hosted MCP endpoint share backend state. Read `app.json` and `.mcp.json` for the Node command and hosted server routing. The `src/server/db` and `drizzle` directories show how the release packages the schema and migrations. The service under `src/server` owns document access and collaboration. The MCP entry under `src/server/mcp` calls that service and handles agent identity.
+
+For your own data App, put shared authorization and write operations into a backend service used by both the UI and tools. Use the route and persistence examples in [App storage](/develop-apps/storage). [Sheets source](https://github.com/pioneerdotai/pioneer-sheets)
+
+## Terminal
+
+Terminal packages a Node backend and browser terminal. Its release assembly records independent Linux payloads. Read `app.json`, the entry point in `packaging`, and `scripts/pioneer/files.mjs` to see the common runtime layout and the payload digest implementation. Browser sessions send input to the backend, which can use Gateway Host API for host PTYs in the managed runtime.
+
+For a networked terminal, design the browser-to-App connection separately from the App-to-Gateway PTY connection. Authorize the browser session before allocating resources. Forward consumption acknowledgements only after the actual consumer accepts bytes. [Terminal packaging guide](https://github.com/pioneerdotai/pioneer-terminal/blob/main/docs/pioneer-packaging.md) · [Host PTY](/develop-apps/host-pty)

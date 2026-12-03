@@ -1,103 +1,67 @@
 ---
-title: "Creating Skills"
+title: "Write Your Own Skill"
 description: "Create a Pioneer skill package with a SKILL.md contract and supporting resources."
 icon: "file-plus"
 ---
+
+Start with something you already do by hand. For a meeting checklist, write down how to identify a decision, what to do with a missing due date, and what the finished summary should contain. Test it with notes you know before adding dependencies or tools. For a rule that only belongs to one folder, use [saved instructions](/desktop/agents-md).
 
 A skill is a directory with a `SKILL.md` file at its root. That file declares the skill identity and tells the agent how to use the package. The directory can also contain scripts, references, assets, templates, and other files the instructions point to.
 
 Keep the first version small. Start with instructions only, install it, test it explicitly in one thread, then add dependencies or runtime tools only when the workflow needs them.
 
 <Note>
-  If you only want to use skills that already exist, start with [Skills Overview](/skills/overview), [Installing Skills](/skills/installing), and [Managing Skills](/skills/managing). This page is for people who want to author a new skill package.
+  If you only want to use skills that already exist, start with [Skills Overview](/skills/overview), [Installing Skills](/skills/installing), and [Managing Skills](/skills/managing).
 </Note>
 
 ## Create a skill
 
-For a Pioneer-native skill, write the contract in YAML frontmatter at the top of `SKILL.md`. Do not create `_meta.json` for new native skills; that file exists for imported OpenClaw-style or registry-style packages.
-
-<Steps>
-  <Step title="Create a directory">
-    Create one directory named after the skill slug. The root of that directory must contain `SKILL.md`.
-  </Step>
-  <Step title="Write native frontmatter">
-    Add `name`, `slug`, `description`, and any optional fields the skill actually needs. Keep identity, dependency, metadata, path, policy, and runtime declarations in YAML frontmatter.
-  </Step>
-  <Step title="Write the instructions">
-    In the Markdown body, tell the agent when to use the skill, what files to read, what commands are allowed or expected, what setup steps exist, and what output shape to produce.
-  </Step>
-  <Step title="Add resources only when needed">
-    Add `references/` for longer docs, `scripts/` for repeatable helpers, and `assets/` for templates or files the skill uses. Mention each resource from `SKILL.md`; Pioneer does not auto-load supporting files.
-  </Step>
-  <Step title="Package one top-level directory">
-    Archive the skill from its parent directory so the archive expands to exactly one top-level folder containing `SKILL.md`.
-  </Step>
-  <Step title="Install and test explicitly">
-    Install the folder or archive in the desktop Skills view, review validation and health diagnostics, attach the skill from the composer, and test it before enabling implicit invocation.
-  </Step>
-</Steps>
-
-```bash
-mkdir repo-review
-$EDITOR repo-review/SKILL.md
-tar -czf repo-review.tar.gz repo-review
-```
-
-The first test prompt should be low-risk:
-
-```text
-Read the repo-review skill and explain what you will do. Do not call tools yet.
-```
-
-After that, run the smallest real task that proves the instructions work.
+1. On your computer, make a folder named `meeting-checklist`.
+2. Open a plain-text editor. Copy the complete example below into a new file and save it as `SKILL.md` inside that folder. If the editor adds `.txt`, remove that extra extension.
+3. In Pioneer Desktop, select your workspace and open **Skills > Install**. Choose the `meeting-checklist` folder. Check that the skill appears and is enabled. If **Install** is missing, ask someone who can manage capabilities in that workspace.
+4. Open an **Agent** thread, choose **Add skills**, and select **Meeting Checklist**. Send the sample notes below.
 
 ## Package layout
 
+For this exercise, your folder only needs one file.
+
 ```text
-repo-review/
+meeting-checklist/
   SKILL.md
-  references/
-    review-checklist.md
-  scripts/
-    collect-context.sh
-  assets/
-    report-template.md
 ```
 
-Only `SKILL.md` is required. Supporting folders are conventional:
-
-| Folder | Use it for |
-| --- | --- |
-| `references/` | Longer documentation the agent should read only when needed. |
-| `scripts/` | Repeatable commands or helpers the skill instructions can call. |
-| `assets/` | Templates, examples, images, or other files used as inputs or outputs. |
-
-For native Pioneer skills, put the skill contract in YAML frontmatter inside `SKILL.md`.
-
-<Warning>
-  `_meta.json` is compatibility support for imported OpenClaw-style or registry-style skills. For Pioneer-native skills, use YAML frontmatter in `SKILL.md`. If `_meta.json` exists, its identity fields can override frontmatter identity fields, so do not include it unless you intentionally need compatibility behavior.
-</Warning>
-
-Other files are packaged with the skill, but they are not loaded automatically. Mention them from `SKILL.md` so the agent knows when to read or use them.
+Larger skills may also include folders such as `references/` for longer instructions, `assets/` for templates, or `scripts/` for reusable tools. Point to those files from `SKILL.md` when needed.
 
 ## Minimal SKILL.md
 
-```md
+```markdown
 ---
-name: repo-review
-slug: repo-review
-description: Review code in this repository using the team's review checklist. Use when the user asks for a code review, regression risk check, or release-readiness pass.
+name: Meeting Checklist
+slug: meeting-checklist
+description: Turn meeting notes into decisions, action items, and open questions.
 ---
 
-# Repo review
+# Meeting Checklist
 
-Read `references/review-checklist.md` before reviewing application code.
+Use only the notes supplied with the request.
 
-Prioritize correctness bugs, behavior changes, missing tests, and security risks.
-Lead with findings ordered by severity. Include file and line references when available.
+- List agreed decisions under **Decisions**.
+- Under **Actions**, give each action, its owner, and its due date.
+- Write “Unassigned” for a missing owner and “No date given” for a missing due date.
+- Under **Open questions**, list undecided items. Keep them out of Decisions.
+- Return the checklist in the conversation.
 ```
 
-For native Pioneer skills, include `slug` explicitly in the YAML frontmatter. The open Agent Skills strict profile requires `name` and `description`; Pioneer-native packages should provide all three fields in `SKILL.md`.
+Send this after selecting the skill.
+
+```text
+Apply Meeting Checklist to these notes:
+The workshop stays on Friday. Priya will confirm the room.
+Dana will send the draft agenda by Wednesday.
+We still need to decide when to send the invitations.
+```
+
+Look for one decision, two actions, and one open question. The room action should have no date and the invitation date should stay undecided. If the skill is missing, check its workspace, enablement, and the model's available capabilities.
 
 ## Frontmatter fields
 
@@ -182,7 +146,7 @@ Read `references/review-checklist.md` before reviewing application code.
 
 ## Field reference
 
-Each section below describes one top-level YAML frontmatter field. The contract details are based on the current Pioneer parser behavior.
+Pioneer's parser applies these rules to top-level YAML frontmatter fields.
 
 ### `name`
 
@@ -222,7 +186,7 @@ name: repo-review
 | Default / precedence | `_meta.json.slug` overrides frontmatter `slug` when the compatibility sidecar exists. |
 | Parser behavior | Empty string is treated as missing. Non-string values report `contract.slug.type`. The final slug is normalized to lowercase hyphen form. Missing slug is a parse error. |
 
-Use `slug` for stable machine identity.
+`slug` identifies the skill in code and configuration.
 
 ```yaml
 slug: repo-review
@@ -291,7 +255,7 @@ platform/repo-review
 
 For native Pioneer skills, set `owner` in frontmatter when you need a namespace other than the default. If no owner is provided, Pioneer can derive it from a nested source path. Otherwise it defaults to `pioneer`.
 
-For imported compatibility packages, `_meta.json.owner` or `_meta.json.ownerId` can also provide the owner. When present, sidecar identity fields take precedence over frontmatter identity fields, so do not include `_meta.json` in a native skill unless you intentionally want that override behavior.
+For imported compatibility packages, `_meta.json.owner` or `_meta.json.ownerId` can also provide the owner. When present, sidecar identity fields take precedence over frontmatter identity fields, so do not include `_meta.json` in a native skill unless you need those overrides.
 
 ### `version`
 
@@ -355,7 +319,7 @@ compatibility: Requires macOS or Linux, git, and GitHub CLI on the gateway host.
 
 Accepted type: string.
 
-Strict conformance allows it when it is between 1 and 500 characters. Put long setup docs in `references/` instead of making this field long.
+Strict conformance allows 1 to 500 characters. Put longer setup instructions in `references/`.
 
 ### `metadata`
 
@@ -424,7 +388,7 @@ Known dependency metadata is merged into the compiled dependency set:
 - `metadata.clawdbot.requires.commands`
 - `metadata.clawdbot.requires.bins`
 
-Strict Agent Skills conformance is intentionally narrower: top-level custom metadata values should be strings. Nested objects are strict-compatible only for `openclaw` and `clawdbot`.
+Under strict Agent Skills conformance, top-level custom metadata values should be strings. Nested objects are strict-compatible only for `openclaw` and `clawdbot`.
 
 ### `allowed-tools`
 
@@ -609,7 +573,7 @@ Set it to `true` when the skill should be available only through explicit user o
 disable-model-invocation: true
 ```
 
-This is separate from workspace policy. Workspace policy can still disable the skill or keep it explicit-only even when this field is `false`.
+Even when this field is `false`, workspace policy can disable the skill or require explicit selection.
 
 ### `runtime`
 
@@ -625,7 +589,7 @@ Use `runtime` only when the skill must expose callable tools.
 
 Accepted type: object with optional `tools` array.
 
-Most skills should omit `runtime`. Instructions, references, and scripts are easier to review. Runtime tools add policy, trust, dependency, and output-safety concerns.
+Omit `runtime` for skills that only ship instructions, references, or scripts. If you add runtime tools, review their policies, dependencies, trust requirements, and output handling.
 
 ```yaml
 runtime:
@@ -722,7 +686,7 @@ tar -czf repo-review.tar.gz repo-review
 
 The archive must contain a single top-level root, such as `repo-review/`, and that root must contain `SKILL.md`.
 
-Install the package from the desktop Skills view. After upload, read validation issues, dependency diagnostics, security findings, and policy state before using the skill in important work. New installs should stay explicit-only until the skill has been tested in at least one low-risk thread.
+To install a distributed archive, extract it first. In the Desktop Skills view, choose the extracted folder containing `SKILL.md`. After upload, read validation issues, dependency diagnostics, security findings, and policy state before using the skill in important work. New installs should stay explicit-only until the skill has been tested in at least one low-risk thread.
 
 ## Quality checklist
 

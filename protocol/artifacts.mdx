@@ -75,7 +75,7 @@ Most list and get responses return `ArtifactSummary`.
 }
 ```
 
-Important enum values:
+Common enum values
 
 | Type | Values |
 |---|---|
@@ -120,7 +120,7 @@ Response:
 
 ## Agent artifact tools
 
-Agent-created user-visible files use model-facing tools, not client JSON-RPC methods. The tools are registered inside an agent turn when artifact registration is enabled, then made visible by turn preflight or by `request_tools` with the `artifact` domain.
+Agent-created user-visible files use model-facing tools, not client JSON-RPC methods. The tools are registered inside an agent turn when artifact registration is enabled, then made visible by `request_tools` with the `artifact` domain.
 
 `artifact_prepare` reserves a safe staging path before the file exists. It does not create an artifact.
 
@@ -175,7 +175,7 @@ Response:
 
 Common `artifact_register` errors include: the file does not exist, the path is outside the allowed workspace or staging roots, the path escapes through a symlink, the path is not a regular file, the file is too large, the workspace quota would be exceeded, or the file was already removed from staging.
 
-If the final assistant message mentions `PIONEER_ARTIFACT_OUTPUT_DIR` or a private gateway path instead of a registered artifact, the gateway can ask the agent to retry registration once. If registration still does not happen, the turn fails instead of presenting a private path as the result.
+If the final assistant message mentions `PIONEER_ARTIFACT_OUTPUT_DIR` or a private gateway path instead of a registered artifact, the gateway can ask the agent to retry registration once. If the file still hasn't been registered, the turn fails without returning the private path as the result.
 
 ### `artifact_read`
 
@@ -195,7 +195,7 @@ Typical arguments are camelCase because this is a model tool contract:
 }
 ```
 
-For text-like artifacts or ready text projections, the tool can return text. For images and other binary content, the gateway can return an attachment shape suitable for the provider request path. The model should read only the artifact it needs, not every artifact reference in the prompt.
+For text-like artifacts or ready text projections, the tool can return text. For images and other binary content, the gateway can return an attachment shape suitable for the provider request path. The model should read only the artifact it needs.
 
 Artifact refs do not make `artifact_read` visible by themselves. They tell the model what can be requested. The capability becomes callable only after normal tool visibility rules reveal the `artifact` domain.
 

@@ -3,80 +3,23 @@ title: "Thread Episodic Context"
 description: "Searchable conversation-history context for long threads, workspace recall, prompt snippets, and artifact refs."
 ---
 
-Thread episodic context is Pioneer's searchable conversation history. It solves a different problem from durable agent memory.
+Gateway indexes eligible committed conversation text for scoped thread and workspace search. The PostgreSQL projection derives searchable chunks from visible messages and relates them to their original source. Vector search, when enabled and ready, adds a pgvector-derived projection with a selected local or remote embedding model.
 
-Durable memory stores selected long-lived facts: user preferences, names, project decisions, recurring instructions, and other stable facts. Thread episodic context stores searchable fragments of conversation history so the assistant can recover useful prior discussion when a later turn asks for it.
-
-The product goal is simple: Pioneer should be able to answer questions like "what did we decide earlier?", "what did you say in yesterday's research?", or "why did you identify the car that way?" without putting the full thread transcript and every old file into every provider request.
-
-## What it is for
-
-Thread episodic context is useful when the user refers to prior discussion instead of a durable fact:
-
-- "continue the implementation plan from earlier";
-- "what did you answer yesterday in the research thread?";
-- "use the API constraints we discussed above";
-- "why did you say that the image showed this model?";
-- "find the message where we decided to remove that fallback."
-
-Those are not necessarily things Pioneer should permanently remember as profile facts. They are conversation episodes. They matter because they happened in a thread, at a time, with surrounding messages, tool results, and sometimes artifacts.
-
-## What it is not
-
-Thread episodic context is not a raw transcript dump. It is also not a replacement for durable memory.
-
-| Need | Use |
-| --- | --- |
-| "Remember that my birthday is May 6." | Durable memory. |
-| "What did we discuss three turns ago?" | Retained recent history or thread episodic context. |
-| "What was the plan from yesterday's architecture discussion?" | Thread/workspace episodic recall. |
-| "Always answer me in Russian." | Durable memory or explicit current instruction. |
-| "Read the PDF I uploaded in that old message." | Thread episodic recall may recover the message; `artifact_read` loads the file only if needed. |
-
-This split keeps memory focused. A thread can contain thousands of temporary thoughts, failed attempts, and one-off details. Most of that should remain searchable history rather than permanent agent memory.
+<Tip>
+  [Memory Architecture](/architecture/memory) covers durable facts. [Prompt and Context](/architecture/prompt) covers history prepared for the current model request.
+</Tip>
 
 ## Storage model
 
-Thread episodic context uses a database control plane plus memvid searchable capsules.
+Start an indexing investigation from the committed item. In `crates/gateway/src/thread_episodic.rs`, `reconcile_canonical_source_occurrence` connects it to the index lifecycle. The executor revalidates the attempt before publishing prepared output. The tests in the same file exercise a source change during the backend call and a late attempt returning after a newer version.
 
-```mermaid
-flowchart LR
-  Timeline["Completed thread items"]
-  Chunks["thread_episodic_chunks\nmetadata + provenance"]
-  Jobs["thread_episodic_index_jobs"]
-  Capsules["memvid thread capsules"]
-  Recall["thread episodic recall"]
-  Prompt["Prompt context snippets"]
-
-  Timeline --> Chunks
-  Chunks --> Jobs
-  Jobs --> Capsules
-  Recall --> Capsules
-  Capsules --> Recall
-  Chunks --> Recall
-  Recall --> Prompt
-```
-
-The database stores the authoritative metadata:
-
-- workspace id;
-- thread id;
-- turn id;
-- item id;
-- chunk index;
-- role/source context;
-- status;
-- text hash;
-- capsule/indexing state;
-- retry and repair state.
-
-Memvid stores the searchable payload. A memvid hit is not enough by itself. The gateway still checks the database row, scope, status, and prompt budget before showing a snippet to the model.
+Index jobs track source identity, state, and retries across restarts. PostgreSQL stores the searchable projection and the source boundaries needed to hydrate results. The gateway checks scope, authorization, source visibility and status before returning snippets. Edits and deletions can invalidate prior search representations.
 
 ## Why chunks exist
 
-Some messages are short. A single user message might be one sentence, and the whole message can be indexed as one chunk.
+The index can store a one-sentence user message as a single chunk.
 
-Some messages are long. An assistant answer can contain a full research report, multiple alternatives, code, tool summaries, and conclusions. Searching that as one giant block gives poor recall: one relevant sentence is buried inside unrelated text, and one hit can consume too much prompt budget.
+A long assistant answer may mix a research report with alternatives, code, tool summaries, and conclusions. Indexing the whole answer as one block can bury a relevant sentence, and returning the entire block can consume too much of the prompt budget.
 
 Chunks give Pioneer smaller searchable units with exact provenance:
 
@@ -86,40 +29,17 @@ thread A / turn 41 / assistant item 1 / chunk 1
 thread A / turn 41 / assistant item 1 / chunk 2
 ```
 
-The chunk id does not replace the original message. It lets recall say, "this part of that old assistant answer is relevant," and then include a compact snippet instead of the whole answer.
+A chunk ID identifies the relevant fragment of the original message so search can return a short snippet.
 
 ## What gets indexed
 
-Thread episodic context indexes visible conversation material that can help future turns. The normal sources are user messages and assistant messages. Tool and task output are not dumped wholesale into the index; when they become useful, they should be summarized or projected into a human-meaningful text surface first.
+Thread episodic context indexes visible conversation material that can help future turns. Most indexed text comes from messages written by users and assistants. Before indexing useful tool or task output, summarize it or extract the text a reader needs. Keep raw output out of the index.
 
-This matters because raw tool output can be huge, noisy, or sensitive. The thread context layer is for recallable conversation context, not for storing every byte that passed through a tool.
+## Search flow
 
-## Recall flow
-
-Thread episodic recall is usually planned before the main model answer:
-
-```mermaid
-sequenceDiagram
-  participant Agent
-  participant Preflight
-  participant ThreadContext
-  participant Memvid
-  participant Prompt
-
-  Agent->>Preflight: structured turn preflight input
-  Preflight-->>Agent: activeRecall envelope with episodic subplan
-  Agent->>ThreadContext: validated bounded read-only recall request
-  ThreadContext->>Memvid: search selected capsule(s)
-  Memvid-->>ThreadContext: candidate hits
-  ThreadContext->>ThreadContext: filter, rank, clamp, attach provenance
-  ThreadContext-->>Prompt: compact recalled snippets
-```
-
-The preflight planner does not read memvid directly. It returns a structured plan. Rust validates that plan and runs the search through the gateway service. If the plan is invalid, unsupported, too broad, or too ambiguous, the gateway can skip episodic recall safely.
+Agent turns can disclose the `threads` domain and call `threads_search` to locate source fragments, then `threads_history_read` for more context. The search implementation is in `crates/gateway/src/message/thread_search_tools.rs`. Search results are bounded and access-checked when read. Indexing and the optional embedding refill proceed independently of foreground search.
 
 ## Current thread and workspace recall
-
-There are two useful recall shapes:
 
 | Shape | Meaning |
 | --- | --- |
@@ -128,21 +48,9 @@ There are two useful recall shapes:
 
 Both must stay bounded. Workspace-wide recall can return a lot of context, so the service applies query plans, filters, candidate limits, ranking, and prompt budgets before anything reaches the model.
 
-## Artifact references
+## Artifact references and source reads
 
-Conversation history often includes files: photos, screenshots, PDFs, CSVs, logs, and generated reports. Thread episodic context does not inline those file bytes into indexed chunks.
-
-Instead, if a recalled snippet came from a message with artifacts, Pioneer can render a scoped artifact-reference block for that snippet:
-
-```text
-Relevant thread context:
-- [thread:turn_41/item_1/chunk_0, source=current thread, boundary=snippet]: What car is this?
-
-Available artifacts for thread:turn_41/item_1/chunk_0:
-- artifactId=art_car, versionId=ver_car_1, name="car.jpg", kind=image, mime=image/jpeg, size=842 KB, role=user.
-```
-
-The model can then request the hidden `artifact` tool domain and call `artifact_read` if it actually needs the image or file content. If the question can be answered from the text snippet alone, no artifact bytes are loaded.
+A search fragment points back to its thread, turn and item. Use that anchor to read the surrounding history and resolve any attached artifact. Use the artifact tools to read a specific authorized version when its contents are needed. Search and history cursors use their own contracts. See `resources/skills/pioneer/threads/references` for exact tool workflows, including how to assemble fragments of an oversized result.
 
 ## Configuration
 
@@ -158,7 +66,6 @@ max_prompt_chars = 12000
 max_hit_chars = 1200
 default_max_candidates = 32
 max_candidate_work = 128
-max_segments = 16
 min_relevancy = 0.25
 min_results = 1
 snippet_chars = 360
@@ -166,7 +73,6 @@ index_batch_limit = 16
 retry_base_delay_secs = 30
 retry_max_delay_secs = 900
 max_attempts = 5
-near_capacity_percent = 85.0
 
 [gateway.thread_episodic.vector_search]
 enabled = false
@@ -177,25 +83,24 @@ The desktop app exposes the high-level thread-context switch in **Settings > Mem
 
 ## Operational notes
 
-Indexing is asynchronous and retryable. A message may be visible in the timeline before its thread-context chunk is searchable. That is expected. Recent conversation history still goes into the provider request directly, so the assistant does not need episodic recall for the last few messages.
+Indexing is asynchronous and retryable. A message may be visible in the timeline before its thread-context chunk is searchable. Recent conversation history still goes into the provider request directly, so the assistant does not need episodic recall for the last few messages.
 
 Vector search is an opt-in derived projection. The gateway keeps embedding configuration and readiness separate from the control-plane metadata, and a provider or local-model change can require a refill before semantic recall reflects the new identity. Clients should use the vector refill status notification instead of assuming that enabling the setting makes the whole index ready immediately.
 
-Recall is best-effort. If the query is too vague, the indexed text is not ready, or the prompt budget is too small, no snippet may be injected. The assistant should still answer from the current prompt and available tools rather than assuming recall is perfect.
+Recall is best-effort. If the query is too vague, the indexed text is not ready, or the prompt budget is too small, the search may return no matching snippets. Use the current prompt and available tools to answer, even when recall is incomplete.
 
 ## Developer rules
 
 - Keep thread episodic storage separate from durable memory storage.
 - Do not turn every thread chunk into an active durable memory record.
-- Do not add a fallback that simply dumps recent history again; recent history is already part of normal conversation messages.
-- Filter memvid hits through the database control plane before prompt injection.
+- Recent history already appears in the conversation messages. A fallback that adds it again duplicates that context.
 - Keep artifact refs scoped to the recalled snippet that produced them.
 - Do not send artifact bytes unless the model explicitly reads a specific artifact through `artifact_read`.
 - Keep search bounded by workspace/thread filters, candidate limits, and prompt budgets.
 
 ## Related pages
 
-- [Memory Architecture](/architecture/memory) explains durable memory and active recall.
+- [Memory Architecture](/architecture/memory) explains durable memory and model-facing search.
 - [Prompt And Context](/architecture/prompt) explains how recalled snippets enter the model prompt.
 - [Artifact Store](/architecture/artifacts) explains artifact refs and `artifact_read`.
 - [Configuration Reference](/configuration/reference) lists thread episodic settings.

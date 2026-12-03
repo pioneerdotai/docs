@@ -1,0 +1,69 @@
+---
+title: "Publish a release"
+description: "Submit an App archive with PAS, choose catalog visibility, and deliver an installation package."
+---
+
+Use this workflow for a first publication from your computer or a manual release. It assumes you have an App archive that passed [installed release checks](/develop-apps/packaging#verify-the-installed-release) and a [PAS developer profile](/develop-apps/pas#register-a-developer). For routine releases from automation, see [Publish from CI](/develop-apps/publishing-ci).
+
+## Publish the first version
+
+<Steps>
+<Step title="Review what will be published">
+
+Choose an App slug you can keep. The public Registry shares the App slug namespace across developers. Check the package's `app.json`, artwork, version, support and privacy links, and available agent capabilities. Compare the archive's digest with the archive you installed in a test workspace.
+
+The first publication creates a public catalog entry. Use a development Registry for packages you need to keep out of the public catalog from the start.
+
+</Step>
+<Step title="Select the checked archive in PAS">
+
+Run `pas`. Confirm the Registry address and developer handle printed in the menu. Choose **Publish an app** and give it the path to your `.tar.gz` file. For the Todo example, use the path you verified in the packaging lesson.
+
+```text
+dist/todo-next-0.1.0.tar.gz
+```
+
+PAS hashes the archive, signs the publication with the active device key, checks the upload with the Registry, then streams the file only after the check succeeds. Complete the build before publishing and leave the archive untouched during upload.
+
+</Step>
+<Step title="Confirm the published version">
+
+Wait for PAS to print the App name, release version, and slug. Open **Manage my apps** in the same profile to confirm ownership and visibility. For a public or unlisted App, check the exact slug using the [Registry API](/develop-apps/registry#read-the-catalog). Download the release and verify its SHA-256 if you distribute from Registry.
+
+</Step>
+</Steps>
+
+## Choose visibility
+
+In PAS, choose **Manage my apps**, select the App, then choose **Change visibility**.
+
+| Setting | Catalog | Direct Registry URL |
+| --- | --- | --- |
+| Public | Listed | App and current release available by slug |
+| Unlisted | Omitted | App and current release available by slug |
+| Private | Omitted | Public lookup and download return missing. The owner can manage the App in PAS. |
+
+Anyone with the link can download an unlisted App. Visibility changes apply to Registry access. Users who already downloaded the archive or installed it retain their copy.
+
+## Publish an update
+
+1. Keep the same `slug` and increment the version in `app.json`. Registry requires a higher SemVer precedence for a new release. Changing just build metadata does not increase precedence.
+2. Build the new archive. Verify an update on a test installation with existing data and any affected components. Review permissions and content changes in the update preview.
+3. Publish through PAS on the owning developer profile, or use the App's CI key. An identical retry may still hit preflight, cooldown, or upload limits. Before retrying, look up the current version and compare the digest. To change the archive, publish a new version.
+4. Confirm the new version and digest in Registry. Keep the original artifacts if you need release history. The public routes serve the current release and the service prunes superseded archive bytes.
+
+Registry publication and workspace installation have separate lifecycles. To distribute the release, share the catalog URL or archive URL with users. They can download the archive and use [Install an App](/apps/installing) or [Update an App](/apps/managing#update-a-package) in their workspace.
+
+## Handle publication errors
+
+| Error or symptom | Action |
+| --- | --- |
+| `invalid_app_archive` | Check the gzip TAR layout, manifest, icon format and size, component counts, and limits in [Package a release](/develop-apps/packaging). |
+| `archive_digest_mismatch` | Check whether the file changed during upload. Recover the exact verified file and compare the digest before retrying. Verify a new archive before submitting changed bytes. |
+| `app_owned_by_another_developer` or `slug_reserved` | Choose an available slug for a first release or use the profile that owns the existing App. |
+| `version_not_newer` or `version_conflict` | Compare the manifest against the current release. Use a higher version for changed bytes. |
+| `app_quota_reached` | A standard developer profile can own up to five Apps. Check **Manage my apps** for the profile in use. |
+| `publish_cooldown` or an upload limit | Respect the Registry's retry interval. Developer publications currently have a 30-minute interval between releases. Keep uploads for the same developer serial. |
+| Connection lost after the upload started | Check **Manage my apps** and the current release before resubmitting. The Registry may have completed the write while PAS was disconnected. |
+
+For a byte-level description of the requests, see [Registry API](/develop-apps/registry#signed-publication).

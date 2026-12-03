@@ -1,0 +1,42 @@
+---
+title: "Dev Apps protocol"
+sidebarTitle: "Dev Apps"
+description: "Describe local Dev App registration, the CLI bootstrap result, and Desktop's direct-origin view plan."
+---
+
+The local CLI registers a source project using the same lifecycle and parser as Gateway's Dev App methods. The Gateway reads the files on its own host. It admits the operation as a local superuser and validates the workspace and loopback origin.
+
+## Register and inspect
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `apps/dev/add` | `AppsDevAddParams` | Object with the connection `id`. |
+| `apps/dev/list` | `AppsListParams` | Array of `AppDevConnection`. |
+| `apps/dev/remove` | `AppsDetailsParams` | Package removal result, including `removed`. |
+
+`AppsDevAddParams` has `workspace_id`, an absolute `project` path to the directory containing `app.json`, and `url`, a plain HTTP loopback origin. The local CLI resolves a relative directory argument first. An existing registration for the same project and workspace can be opened again when its origin matches. Remove it before using another origin.
+
+The list entries contain `id`, `name`, `project`, `url`, `state`, and nullable `diagnostic`. Gateway can show `server_unavailable` after a readiness check, `component_error` for a failed component, or `change_not_applied` when a source change waits or fails. The list excludes managed releases. Removing the registration revokes Gateway-managed authority and removes the managed Dev App data.
+
+## CLI execution bootstrap
+
+The local Gateway operation returns the bootstrap, including the connection ID, credentials and Host endpoint. `pioneer dev app add` serializes that result to stdout. The ordinary `apps/dev/add` RPC returns the connection ID.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `execution_id` | The local connection ID also identifies its development Host API execution. |
+| `ui_base_path` | Currently `/`. |
+| `ui_proxy.credential` | Service credential for backend readiness and proxied requests. |
+| `host_api.endpoint` | Local Gateway WebSocket endpoint for the execution Host API. |
+| `host_api.credential` | Independent Host API bearer credential. |
+| `host_api.capabilities` | Current advertised capabilities, `host.pty` and `host.render`. |
+
+Use the [private capture procedure](/develop-apps/local-development#register-a-project) to save this output as `credential.json` for the [Server SDK](/develop-apps/server-sdk) or a raw backend. Update the development server when the connection is replaced.
+
+## Open the view
+
+Desktop gets an [AppViewBootstrap](/protocol/apps/views#view-lease-methods) with `development: true` and an approved `dev_url`. Shared client core checks the route's allowed origin and constructs the native view plan. The browser loads the document from the root of the registered loopback origin. The native shell holds the leased relative URL and provides the scoped Gateway root to the page for SDK network calls.
+
+Gateway routes those requests only from the registered origin on a direct loopback connection. Page requests and HMR stay on the development origin. Use the same backend authorization rules for SDK requests as for installed requests. The developer owns the local server process and its files.
+
+Source references are [Dev App admission](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps/dev.rs), [CLI command](https://github.com/pioneerdotai/pioneer/blob/main/crates/cli/src/dev_app.rs), and [shared view plan](https://github.com/pioneerdotai/pioneer/blob/main/crates/client/src/apps.rs). For setup and diagnostics, see [Local development](/develop-apps/local-development).

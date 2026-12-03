@@ -3,38 +3,23 @@ title: "Gateway"
 description: "The persistent runtime that owns state, execution, sessions, tools, tasks, MCP, skills, and storage."
 ---
 
-The gateway is the central runtime of Pioneer. It is a long-running Tokio service started by `pioneer_gateway::run_gateway_until_shutdown()`. Desktop, mobile, and custom clients can connect to it over WebSocket JSON-RPC, but the gateway is the only process that owns durable Pioneer state.
+`pioneer_gateway::run_gateway_until_shutdown()` starts the long-running Tokio service that owns Pioneer's durable state. Desktop, mobile, and custom clients connect over WebSocket JSON-RPC.
 
-Think of the gateway as the execution environment for assistant work. It stores state, owns execution, supervises background jobs, and decides which events clients see. The desktop app sends commands; the gateway performs the work.
+The Gateway runs assistant work on behalf of clients. It stores state, supervises background jobs, and controls which events each client receives.
 
 <Tip>
-  If you are trying to follow the main user-message path, read this page together with [Agent Loop](/architecture/agent-loop), [Prompt And Context](/architecture/prompt), and [Persistence Layer](/architecture/persistence).
+  To trace a user message through the gateway, follow [Agent Loop](/architecture/agent-loop), [Prompt And Context](/architecture/prompt), and [Persistence Layer](/architecture/persistence).
 </Tip>
 
 ## Why this layer exists
 
-Pioneer cannot keep important execution inside the desktop app because task schedules, recovery attempts, MCP server processes, long-running shell sessions, and provider streams can outlive a UI view. The gateway gives them a stable owner.
-
-It also keeps multi-client behavior sane. If two clients connect to the same gateway and workspace, they should see the same thread history, provider settings, tasks, and MCP server state. That is only possible if clients are observers and command senders, not independent runtimes.
+The Gateway owns work that can outlive a client window or connection. It can keep running a turn, deliver a task result later and serve the same authorized history to different clients. Each client reloads its own projection.
 
 ## Responsibilities
 
-The gateway owns:
+Gateway assembles the domain owners, routes requests to them and publishes their changes. Use `crates/gateway/src/lib.rs` to trace initialization. The database and migrations, session authorization, runtime managers, HTTP and WebSocket servers, and reconciliation workers each have their own startup and shutdown responsibilities.
 
-- WebSocket JSON-RPC transport and request dispatch
-- session tracking and workspace-scoped notifications
-- runtime home preparation, including `SOUL.md` and `IDENTITY.md` identity files
-- gateway settings and keystore-backed secret storage
-- workspace and thread lifecycle
-- turn lifecycle, permission profile materialization, execution security snapshot resolution, approval requests, and agent runtime wiring
-- provider model listing and provider cache invalidation
-- CLI agent runtime listing, probing, thread binding, approvals, login, review, compaction, fork, and steering
-- MCP installation, runtime processes, catalogs, status, and tool materialization
-- skill installation, upload sessions, catalog health, policy, and notifications
-- task runtime, scheduler, task event bridge, deliveries, write locks, and subagent executor
-- remote-access tunnel supervision and status notifications
-- SQLite persistence through `pioneer-crud`
-- resilience workers for timeouts, recovery jobs, stuck task repair, and cleanup
+For a startup failure, first determine which owner was unable to initialize. For an operation failure on a healthy Gateway, follow transport admission, request dispatch and the handler for the resource. Service settings and operation contracts are documented in [Configuration](/configuration/overview) and the [protocol reference](/protocol/introduction).
 
 ## Main types
 
@@ -46,7 +31,7 @@ The gateway owns:
 
 `McpService` in `crates/gateway/src/mcp_service.rs` owns the live MCP runtime tasks. It starts, stops, restarts, and calls MCP servers, persists catalog snapshots, publishes runtime status, and materializes MCP tools for the agent loop.
 
-`CLIAgentRuntimeManager` in `crates/gateway/src/cli_runtime/manager.rs` caches gateway-owned sessions for local CLI-backed agent runtimes. The committed runtime bridge supports Codex CLI and Claude Code through `pioneer-cli-agent-runtime`.
+`CLIAgentRuntimeManager` in `crates/gateway/src/cli_runtime/manager.rs` caches gateway-owned sessions for local CLI-backed agent runtimes. The shared runtime bridge supports Codex CLI and Claude Code. The OpenCode server adapter lives in Gateway.
 
 `RemoteAccessSupervisor` from `pioneer-tunnel` supervises the relay client used for remote access. Gateway settings control whether it should run; live state is published through settings snapshots and `gateway/remote_access/status_changed`.
 
@@ -54,7 +39,7 @@ The gateway owns:
 
 `GatewaySecrets` in `crates/gateway/src/secrets.rs` is the gateway-facing facade over `pioneer-keystore`. It reads and writes workspace-scoped provider API keys, provider and CLI runtime proxy credentials, MCP secret values, remote-access credentials, and gateway-internal auth material without exposing raw values through normal settings or database records. Device-session credentials are handled by the auth service and client keystores.
 
-These types are deliberately not hidden behind a single abstract "app service." Pioneer has several runtimes with different lifecycles: WebSocket sessions are connection-scoped, agent loops are thread-scoped, MCP tasks are installation-scoped, task runs are scheduler-scoped, and settings are gateway-scoped. `MessageProcessor` wires them together without pretending they are the same kind of state.
+These runtimes have different lifetimes, so there is no shared "app service." WebSocket sessions belong to a connection, agent loops to a thread, MCP tasks to an installation, task runs to the scheduler, and settings to the gateway. `MessageProcessor` connects these runtimes while each manages its own state.
 
 ## Runtime home
 
@@ -69,19 +54,22 @@ Missing files are created with the current seed content. Existing files are neve
 
 ## Request dispatch
 
-Incoming WebSocket messages are JSON-RPC requests or notifications. Dispatch is method-name based. Method constants live in `pioneer-protocol`, while the gateway handler code is split by feature:
+Start at `transport/server.rs` for the WebSocket lifecycle and `message/dispatch.rs` for method routing. Normal requests enter with an authenticated context. Authorization attaches the scope the handler may operate on. Restricted credential exchange is handled separately in `transport/restricted.rs`. Public method names live in `pioneer-protocol`.
+
+Paths in this table are relative to `crates/gateway/src`.
 
 | Area | Gateway files |
 |---|---|
 | Workspaces | `message/workspace_handlers.rs` |
 | Threads | `message/thread_handlers.rs` |
 | Turns | `message/turn_handlers.rs`, `message/agent_runtime.rs`, `message/permission_handlers.rs` |
+| Calls | `message/call_handlers.rs`, `transport/http/calls.rs` |
 | Voice | `message/voice_handlers.rs`, `voice/session_store.rs`, `voice/session_buffer.rs` |
 | Providers | `message/provider_handlers.rs` |
 | CLI runtimes | `cli_runtime/*` |
 | Skills | `message/skills/*` |
 | MCP | `message/mcp/*`, `mcp_service.rs` |
-| Tasks | `message/task_handlers.rs`, `message/tasks.rs`, `message/task_tools/*`, `message/task_agent_executor.rs` |
+| Tasks | `message/task_handlers.rs`, `message/tasks.rs`, `task_tools`, `message/task_agent_executor.rs` |
 
 ```mermaid
 sequenceDiagram
@@ -102,54 +90,44 @@ sequenceDiagram
 
 ## Turn start lifecycle
 
-`turn/start` is the most important gateway flow:
-
 <Steps>
-  <Step title="Validate request">
-    `turn_handlers.rs` checks required identifiers, selected execution backend, and delegates thread mutation to `ThreadManager::turn_start`.
+  <Step title="Admit the request">
+    Resolve the authorized thread or draft, requested execution backend, actor and capability policy. Gateway validates the semantic request envelope before accepting work.
   </Step>
-  <Step title="Persist initial state">
-    The gateway materializes the effective `TurnPermissionProfileSnapshot`, resolves a `TurnExecutionSecuritySnapshot`, and calls the turn-start persistence path that writes the thread, sandbox/security policy, turn, turn input, status history, and permission/security audit state.
+  <Step title="Prepare durable execution">
+    Resolve the model, permission and security snapshots, retained history, and capabilities. Native foreground admission and activation are coordinated by `message/turn_handlers/foreground_start.rs`. CLI turns prepare their runtime binding through the CLI execution path.
   </Step>
-  <Step title="Prepare agent runtime">
-    `AgentManager::ensure_thread` creates or reuses a per-thread agent runtime. The gateway starts a listener task for durable agent events and live progress events.
+  <Step title="Activate and publish">
+    Hand admitted work to its execution owner. Foreground start acceptance has a publication boundary tied to the response attempt. An accepted turn can keep running after its initiating connection drops.
   </Step>
-  <Step title="Load context">
-    The gateway loads conversation history with `load_conversation_history`. It also loads workspace skill policy records so the agent can resolve skills with gateway/workspace overrides.
-  </Step>
-  <Step title="Dispatch execution">
-    `AgentManager::start_turn` receives thread mode, provider/model or CLI runtime backend, input, history, skill policy, permission profile, and execution security snapshot. From this point the agent runtime owns the turn execution.
-  </Step>
-  <Step title="Notify clients">
-    The gateway sends the `turn/start` response, broadcasts `turn/started`, emits the user message item lifecycle, and may start background title generation for a new user-origin thread.
+  <Step title="Persist progress and terminal state">
+    Apply durable events and publish committed changes. Recovery or terminal-effect work can continue under its own durable contract after the initiating request returns.
   </Step>
 </Steps>
 
-Persistence happens before agent execution. The gateway records the turn first, then dispatches it. A turn that fails before producing UI output therefore remains visible and recoverable.
-
-After the agent starts, the gateway mostly becomes an event bridge and durability layer for that turn. Durable agent events arrive from `AgentManager`, the gateway persists them through `CrudStore`, and only then are committed notifications published to clients. Native tool permission requests are bridged through `message/permission_handlers.rs`, which publishes `turn/permission/request/opened`, accepts `turn/permission/request/respond`, and publishes `turn/permission/request/resolved`.
+Follow [Agent Loop](/architecture/agent-loop) for native execution, [CLI Runtime](/architecture/cli-runtime) for process-backed turns, and [Threads API](/protocol/threads) for opening and reloading a conversation.
 
 ## Voice session lifecycle
 
-Voice sessions are gateway-owned. `message/voice_handlers.rs` handles `voice/status`, `voice/session/start`, `voice/session/finalize`, and `voice/session/cancel`. The session store tracks the session state, and the session buffer stores validated `VOC1` microphone chunks until finalize.
+`message/voice_handlers.rs` handles status, start, finalize and cancel. `VOC1` chunk ingress is processed through the voice session pipeline. Gateway can transcribe incrementally during capture or process finalized audio depending on settings. Finalize validates the captured context and, for negotiated sessions, the normalized sample and sequence counts.
 
-On finalize, the gateway transcribes the buffered audio. If transcription succeeds, it converts the frozen `VoiceTurnContext` into normal `TurnStartParams` by inserting the transcript as the first `UserInput::Text`, then starts the ordinary turn path. If the session is cancelled or contains no speech, no turn and no timeline user message are created.
+On finalize, Gateway combines the transcript with the frozen turn context and revalidates the target. It commits the user message in Message mode or admits executable work through the selected turn path. Gateway reports the outcome through the voice session result notification. Cancellation before admission and no speech can end the session without a turn. See [Voice API](/protocol/voice).
 
 ## Notification model
 
 The gateway sends JSON-RPC responses for direct requests and JSON-RPC notifications for state changes. A successful `turn/start` response only means the gateway accepted the turn. The actual assistant work is observed through notifications: item started, item deltas, item completed, permission approval requests, permission audit events, retries, recovery, task events, and terminal turn state.
 
-This split matters for client authors. A client should not wait for a long `turn/start` response containing the final assistant message. It should subscribe to the thread timeline and render notifications as they arrive.
+A client can reconstruct the timeline after a gap by reading its pages. Workspace push has a separate scope and revision sequence. Follow the [directory projection](/architecture/thread-directory) before changing workspace-wide publication or reconnect behavior.
 
 ## Background workers
 
-When resilience workers start, the gateway binds the task bridge, repairs deterministic read-model violations, starts task scheduling, subscribes to task events, starts CLI runtime and remote-access supervision where configured, and runs a periodic loop. The loop clears stale skill uploads, polls timeout supervision, runs ready recovery jobs, processes due task deliveries and native terminal effects, and purges resolved terminal-effect rows after their retention period.
+Gateway starts domain owners for task scheduling, recovery, delivery, terminal effects, indexing, compaction, package lifecycle and other deferred work. Owners discover persisted backlog and then wait on relevant work signals or deadlines. Deadline-driven work includes lease recovery, retries, expiry and explicitly periodic duties.
 
-Not all gateway work is request-driven. Schedulers, recovery workers, MCP runtime tasks, task delivery processing, and terminal-effect workers can produce state changes, which the gateway publishes through the same notification layer or records in their durable stores.
+Each owner reloads durable eligibility before claiming work. Task monitor occurrences and scoped workspace notifications derive from committed state. See [Persistence Layer](/architecture/persistence) for how signals, database classes and ownership interact.
 
 ## Local and remote deployment
 
-The gateway can run on the same machine as the desktop app or on a remote server. This does not change the architecture: tools, MCP servers, skill dependency checks, provider calls, CLI runtime binaries, keystore access, storage, and task execution happen on the gateway host. If a desktop or mobile app connects to a remote gateway, installing a command or file only on the client machine does not make it available to tools running on the remote gateway.
+The gateway can run on the same machine as the desktop app or on a remote server. In both setups, tools, MCP servers, skill dependency checks, provider calls, CLI runtime binaries, keystore access, storage, and task execution happen on the gateway host. If a desktop or mobile app connects to a remote gateway, installing a command or file only on the client machine does not make it available to tools running on the remote gateway.
 
 ## Related pages
 

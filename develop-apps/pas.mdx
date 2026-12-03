@@ -1,0 +1,85 @@
+---
+title: "Pioneer Application Services CLI"
+sidebarTitle: "PAS CLI"
+description: "Install pas, register a developer, pair devices, and select the right Registry profile."
+---
+
+Pioneer Application Services ships the `pas` CLI to register a developer, publish App archives, manage visibility, and issue signing keys. The `pioneer` CLI handles workspace development and Gateway authoring. Install PAS when you are ready to publish.
+
+## Install PAS
+
+Choose the command for your shell. The installer selects the binary for your OS and architecture and verifies its SHA-256 using the release checksum.
+
+<CodeGroup>
+```bash macOS and Linux
+curl -fsSL https://getpioneer.dev/pas.sh | bash
+```
+
+```powershell Windows PowerShell
+irm https://getpioneer.dev/pas.ps1 | iex
+```
+
+```cmd Windows CMD
+curl -fsSL https://getpioneer.dev/pas.cmd -o pas.cmd && pas.cmd && del pas.cmd
+```
+</CodeGroup>
+
+In CMD, run the command in a directory without an existing `pas.cmd`. The command uses that filename for the installer and deletes it after a successful run. On Windows, open a new terminal so it picks up the updated user PATH. Verify the installation and open the interactive menu.
+
+```text
+pas --version
+pas
+```
+
+On macOS and Linux the default destination is `~/.local/bin`. If the shell cannot find `pas`, add that directory to PATH or run `~/.local/bin/pas`. On Windows the default is `%LOCALAPPDATA%\Pioneer\AppsCLI\bin`.
+
+For a pinned installation, download the installer from a specific [PAS release](https://github.com/pioneerdotai/pas/releases). Set `PIONEER_APPS_RELEASE_BASE` to the same tag’s release asset URL before running the script. `PIONEER_APPS_INSTALL_DIR` overrides the destination. You can also download the platform binary and matching checksum and verify the file yourself.
+
+## Released binary and source
+
+Run `pas --version` and `pas publish --help` on the machine that will publish. The released macOS ARM64 0.2.0 binary and the current source both use `POST /v1/developers/{developer}/publication/check` and require success before uploading. When comparing a checked-out revision with a release, check the tag or revision and the release asset checksum as well as the version string. If preflight returns 404, confirm the Registry prefix and server revision. [Current PAS HTTP implementation](https://github.com/pioneerdotai/pas/blob/main/src/api.rs)
+
+## Register a developer
+
+<Steps>
+<Step title="Open the PAS menu">
+Run `pas` and select **Register a developer profile**. The first regular profile uses `https://registry.getpioneer.dev/apps` unless you set a different Registry URL.
+</Step>
+<Step title="Set the public identity and contact">
+Enter your public developer name, an available developer handle, and your private contact email. The handle uses lowercase ASCII letters, digits, and hyphens between nonempty segments. Supply it without `@` when a command asks for it. The Registry owns the published developer profile. The App manifest supplies package presentation metadata.
+</Step>
+<Step title="Save the recovery phrase">
+During registration, PAS displays the 12-word recovery phrase and asks whether you saved it. Store the words privately before selecting **Yes, continue registration**. PAS generates a separate signing key for this computer and saves the device session locally after Registry registration succeeds. [PAS registration source](https://github.com/pioneerdotai/pas/blob/46d05903a6c2213b1cc124d43392a3f7e2bd6170/src/main.rs#L235-L267)
+</Step>
+</Steps>
+
+## Profiles and commands
+
+| Command | Behavior |
+| --- | --- |
+| `pas` | Open the interactive menu for the regular profile. |
+| `pas --dev` | Open the interactive menu with a separate development profile. Without a saved URL or override, it prompts for one with `http://127.0.0.1:8080` prefilled. |
+| `pas publish <archive>` | Sign and submit a package using the CI environment. See [Publish from CI](/develop-apps/publishing-ci). |
+| `pas update` | Install the latest stable PAS release. |
+| `pas --help` or `pas publish --help` | Show the current command arguments. |
+| `pas --version` | Print the installed CLI version. |
+
+The default profile files are `~/.pas/developer.json` and `~/.pas.dev/developer.json`. Set `PIONEER_APPS_CONFIG` to use another file. An explicit path overrides both defaults, including with `--dev`. These profiles contain a developer session and device key. Use a separate file for each Registry. Changing the Registry URL does not select another saved account. The menu discards the loaded session for a Registry mismatch, and a successful sign-in can replace the configured file. The Registry can issue a session even if PAS fails to save the profile locally. Check the directory and link the device again or recover if no active device remains.
+
+An explicit `PIONEER_APPS_REGISTRY_URL` takes precedence over the stored Registry URL. Remote endpoints require HTTPS. Localhost can use HTTP. Use a base address, optionally with its reverse-proxy prefix, without embedded credentials, query, or fragment.
+
+```bash
+PIONEER_APPS_REGISTRY_URL=http://127.0.0.1:8080 pas --dev
+```
+
+This command expects a Registry already listening on the local port. It does not start one. Keep `--dev` for the interactive menu. For a CI publication to another Registry, set the URL and the key scoped to that Registry.
+
+## Link or recover a device
+
+To link a new computer, select **Link this computer** and enter your handle and a name for the device. On a connected computer, open **Manage devices → Approve a new device**. Enter the new computer's 16 hexadecimal characters. You can paste the code with its grouping hyphens. Confirm within five minutes. PAS saves a new local profile after approval.
+
+To remove one computer, open **Manage devices → Revoke a device** on an active device and select and confirm the entry to revoke. The menu excludes the current device.
+
+To recover a profile when no device can approve you, choose **Restore developer access** from **Get started**, or **Restore access** in an active profile, and enter the handle and 12-word phrase in the private prompt. Recovery deletes pending pairing requests, revokes active account tokens and unscoped device signing keys, and issues a new device key. Pair any other devices you still use. The Registry retains App-scoped CI keys; use the App menu to revoke them.
+
+Next, [publish your first release](/develop-apps/publishing). The [PAS source for v0.2.0](https://github.com/pioneerdotai/pas/tree/v0.2.0) contains the CLI, installers, and release workflow.

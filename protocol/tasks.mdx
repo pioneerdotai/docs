@@ -7,7 +7,7 @@ Tasks are the gateway's durable automation layer. A task can run immediately, wa
 
 Clients use the Tasks API for two different experiences: user-facing automation UI and internal agent orchestration. In both cases the gateway owns task state, run state, retries, write locks, delivery state, and the lineage between parent work and subagent threads.
 
-Collaborative Composer submissions are also represented by the task runtime. They are not a third client method: the normal turn submission creates detached task work with a frozen `TaskComposerWork` launch record, a child conversation, and a delivery back to the originating thread. Use the explicit Tasks API when you need to create or inspect a durable task contract; use the Threads and Turns APIs to render the conversation and the task card created by a Composer request.
+Collaborative Composer submissions use the normal turn method. The task runtime creates detached work with a frozen `TaskComposerWork` launch record, a child conversation, and a delivery back to the originating thread. Use the explicit Tasks API when you need to create or inspect a durable task contract; use the Threads and Turns APIs to render the conversation and the task card created by a Composer request.
 
 ## Methods
 
@@ -91,8 +91,6 @@ Collaborative Composer submissions are also represented by the task runtime. The
 }
 ```
 
-Important create fields:
-
 | Field | Meaning |
 |---|---|
 | `workspaceId` | Gateway workspace that owns the task. |
@@ -166,7 +164,7 @@ Response:
 }
 ```
 
-`TaskStatus` values serialize as `snake_case`: `draft`, `scheduled`, `queued`, `running`, `waiting`, `completed`, `failed`, `cancelled`. Many task payloads use `camelCase` field names while enum values use `snake_case`, so clients should follow the generated schema rather than guessing casing.
+`TaskStatus` values serialize as `snake_case`: `draft`, `scheduled`, `queued`, `running`, `waiting`, `completed`, `failed`, `cancelled`. Many task fields use `camelCase` and enum values use `snake_case`. Check the generated schema for each payload.
 
 ## Trigger specs
 
@@ -180,7 +178,7 @@ The `trigger.spec` object is tagged by `kind`.
 | `cron` | `cron_expr`, `timezone` | Run repeatedly from a cron expression. |
 | `manual` | optional `allowed_actor` | Create task but wait for manual/external start. |
 | `external` | `source`, optional `event_type`, optional `filter` | Run from an external event source. |
-| `dependency` | `policy` | Run after other tasks satisfy a dependency policy. |
+| `dependency` | `policy` | Run when dependencies satisfy the policy or when a subscribed worker event is accepted. |
 
 Example cron trigger:
 
@@ -195,6 +193,23 @@ Example cron trigger:
 ```
 
 Dependency trigger policy uses `mode` values `all_succeeded`, `any_succeeded`, or `all_terminal` and a `dependsOnTaskIds` list.
+
+## Worker event subscriptions
+
+A recurring monitor can use a `dependency` trigger with policy mode `task_events`. Set `dependsOnTaskIds` to the authorized worker task IDs and select any of `review_required`, `run_succeeded`, `run_failed`, `run_blocked`, and `run_cancelled` in `events`. An optional `schedule` adds interval or cron occurrences to the same monitor. The nested schedule uses camelCase fields such as `intervalSeconds`.
+
+```json
+{
+  "kind": "dependency",
+  "policy": {
+    "mode": "task_events",
+    "dependsOnTaskIds": ["worker-1"],
+    "events": ["review_required", "run_failed", "run_blocked", "run_cancelled"]
+  }
+}
+```
+
+Each event occurrence retains its source worker task and run, event ID, event kind and candidate ID when available. It is deduplicated by source event identity. Monitor runs and ordinary dependencies have different lifecycles. Preserve the full trigger policy, including any nested schedule, when replacing the monitor trigger.
 
 ## Subagents
 
@@ -216,20 +231,20 @@ Dependency trigger policy uses `mode` values `all_succeeded`, `any_succeeded`, o
 
 Context policy modes are `inherit_parent`, `last_n_turns`, `summary_only`, `empty`, and `custom`. Write modes are `read_only`, `workspace_write`, `scoped_write`, and `full_access`. Result formats are `text`, `markdown`, `json`, and `artifact`.
 
-Callers usually omit `reviewPolicy`. The gateway applies the default parent-agent review policy to immediate attached agent tasks. Direct `reviewPolicy` overrides in `task/create` require `gateway.tasks.review.allow_task_create_review_policy = true`.
+Direct `reviewPolicy` overrides in `task/create` require `gateway.tasks.review.allow_task_create_review_policy = true`.
 
 When a task creates a child thread, task events include child thread lineage. The child thread is hidden from the normal sidebar, but clients can show the subagent's work in the parent task tree and can load the child conversation through [Threads API](/protocol/threads) and [Turns API](/protocol/turns).
 
 ## Result review
 
-Agent tasks can require review before a child result becomes the final run result. For attached subagent work, the default review mode is parent-agent review with explicit acceptance and five revision rounds.
+Agent tasks can require review before a child result becomes the final run result. In the model-facing task create contract, review is opt-in via `requireReview`. The shipped site default permits unlimited revisions for reviewed work. Use `maxRevisionRounds` to request a finite limit, or explicit `null` to request unlimited revisions when a site cap exists.
 
 Review policy fields:
 
 | Field | Meaning |
 |---|---|
 | `mode` | `none`, `parent_agent`, `parent_agent_with_reviewers`, or `user_approval`. |
-| `maxRevisionRounds` | Maximum number of revision turns after the initial child turn. |
+| `maxRevisionRounds`, `unlimitedRevisionRounds`, `runRevisionBudget` | Configured cap, explicit unlimited marker, and optional current-run override in the stored policy. |
 | `requireExplicitAcceptance` | Whether a candidate must be accepted before the run succeeds. |
 | `reviewers` | Optional reviewer specs for future review-agent or user-review flows. |
 | `resolutionStrategy` | How multiple review decisions resolve, for example `parent_final` or `require_all_required_reviewers_then_parent`. |
@@ -276,7 +291,7 @@ The parent requests changes with `task/revise`:
 
 Revising creates a review event with `decision = request_changes`, marks the current candidate rejected, creates a new `TaskRunTurn` with `kind = revision`, and dispatches the same child thread again with the feedback. The next child turn produces a new candidate.
 
-`TaskResultReviewEvent` is an audit log rather than a snapshot of the latest state. It records reviewer kind (`parent_agent`, `review_agent`, `user`, `runtime_auto`, or `system`), event kind (`advisory`, `decision`, `override`, or `system_auto`), decision, feedback, optional reviewer thread/turn/user/agent ids, and the next revision turn when one is created.
+Each `TaskResultReviewEvent` adds an entry to the review audit log. It records reviewer kind (`parent_agent`, `review_agent`, `user`, `runtime_auto`, or `system`), event kind (`advisory`, `decision`, `override`, or `system_auto`), decision, feedback, optional reviewer thread/turn/user/agent ids, and the next revision turn when one is created.
 
 ## Policies
 
@@ -325,7 +340,7 @@ Retry, timeout, and concurrency policies are optional, but they are what turn ta
 }
 ```
 
-Write locks are produced by the task runtime when a task needs exclusive write access to a workspace or path. Clients normally display them in diagnostics rather than creating them directly.
+The task runtime creates a write lock when a task needs exclusive write access to a workspace or path. Clients normally display them in diagnostics rather than creating them directly.
 
 ## Reading tasks
 
@@ -394,8 +409,6 @@ Use `afterSequence` for incremental polling after reconnect. Live clients should
 
 ## Waiting
 
-`task/wait` is useful for automation clients and for a parent agent waiting on delegated work.
-
 ```json
 {
   "jsonrpc": "2.0",
@@ -434,7 +447,7 @@ Response groups terminal and pending work:
 }
 ```
 
-Wait modes are `all_terminal`, `any_terminal`, `all_terminal_or_review_required`, and `any_terminal_or_review_required`. A timed-out wait does not cancel the task; it only returns control to the caller.
+`task/wait` supports `all_terminal`, `any_terminal`, `all_terminal_or_review_required`, and `any_terminal_or_review_required`. On timeout, control returns to the caller and the task continues.
 
 Parent-agent orchestration normally uses a review-aware wait mode. When a candidate needs a decision, `reviewRequired` contains the task/run item, the candidate, the review policy, revision limits, and allowed actions:
 
@@ -534,6 +547,21 @@ Delivery records track result handoff after a run: owner thread posts, target th
 
 The response contains `deliveries` and `attempts`. Use it for a delivery/debug panel and for retry/error visibility in scheduled automation.
 
+## Completion Inbox and finish
+
+| Method | Params | Purpose |
+|---|---|---|
+| `task/finish` | `TaskFinishParams` | Permanently stop new occurrences and let admitted work finish. |
+| `task/inbox/list` | `TaskCompletionInboxListParams` | Read a workspace page and unread count. |
+| `task/inbox/get` | `TaskCompletionInboxEntryParams` | Read a run entry. |
+| `task/inbox/read` | `TaskCompletionInboxEntryParams` | Mark the entry read and return the updated projection. |
+| `task/inbox/viewed` | `TaskCompletionInboxViewedParams` | Record viewing of supplied run identities. |
+| `task/inbox/read_all` | `TaskCompletionInboxListParams` | Mark matching inbox entries read and return the list projection. |
+
+A finish response acknowledges the durable stop decision. Inspect run, review, and delivery state for the outstanding work.
+
+Observe `task/inbox/changed` or opt into the workspace Inbox slice through [workspace push](/protocol/workspace#opt-in-workspace-push).
+
 ## Notifications
 
 Task notifications use the same event names as durable task events:
@@ -549,6 +577,7 @@ Task notifications use the same event names as durable task events:
 | `task/run/entered_review` | A run has a pending result candidate and is waiting for review. |
 | `task/result_candidate/created`, `task/result_candidate/accepted`, `task/result_candidate/rejected`, `task/result_candidate/cancelled` | Candidate lifecycle for child outputs. |
 | `task/result_review_event/recorded` | Parent-agent, user, review-agent, runtime-auto, or system review event was recorded. |
+| `task/run/revision_budget_updated` | The current occurrence revision budget changed. |
 | `task/revision/requested` | A review decision requested another child-thread revision turn. |
 | `task/completed`, `task/failed`, `task/blocked`, `task/cancelled` | Task terminal or recoverable blocked updates. |
 | `task/detached`, `task/updated`, `task/rescheduled`, `task/paused`, `task/resumed` | Manual lifecycle and editable task contract changes. |

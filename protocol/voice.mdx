@@ -3,7 +3,7 @@ title: "Voice API"
 description: "Voice status, session control, binary audio chunks, and gateway-owned voice-to-turn materialization."
 ---
 
-The Voice API lets clients stream microphone audio to the gateway and let the gateway create a normal turn after transcription.
+Clients use the Voice API to stream microphone audio to the gateway. After transcription, the gateway can create a normal turn.
 
 The gateway can transcribe with a configured provider or with a local transcription model. Local model installation and loading are gateway-owned state, exposed through voice status and the client's voice settings; microphone capture still happens in the client.
 
@@ -16,7 +16,7 @@ Voice is not a second conversation model. A successful voice session becomes an 
 5. The gateway prepends the transcript as `UserInput::Text` and starts the normal turn.
 6. Clients render the result from existing turn and timeline notifications.
 
-The resulting turn follows the execution mode of its thread. Voice in a regular collaborative thread runs asynchronously and does not lock the Composer. A voice follow-up made inside a task conversation stays in that task rather than creating a nested detached task.
+The resulting turn follows the execution mode of its thread. Voice in a regular collaborative thread runs asynchronously and does not lock the Composer. Voice follow-ups in a task conversation run in that same task.
 
 Cancelled and no-speech sessions create no turn and no timeline user message.
 
@@ -39,7 +39,7 @@ Cancelled and no-speech sessions create no turn and no timeline user message.
 
 `voice/session/result` does not carry transcript text. A successful transcript is visible through the normal `turn/started`, user-message, item, and timeline notifications for the created turn.
 
-Clients should use `gateway_voice_input_status_changed` to refresh voice controls while a local model is downloading, installing, loading, or recovering from an error. The notification is separate from an active `voice/session/*` lifecycle.
+Use `gateway_voice_input_status_changed` to update voice controls while the local model downloads, installs, loads, or recovers from an error. Track active recording sessions through `voice/session/*`.
 
 ## Status
 
@@ -93,7 +93,7 @@ Response:
     "audio_format": {
       "sample_rate_hz": 16000,
       "channels": 1,
-      "encoding": "pcm_s16le"
+      "encoding": "pcm_s16_le"
     }
   }
 }
@@ -116,7 +116,7 @@ The initial streaming contract is microphone PCM only:
 
 | Field | Required value |
 | --- | --- |
-| `encoding` | `pcm_s16le` |
+| `encoding` | `pcm_s16_le` |
 | `sample_rate_hz` | `16000` |
 | `channels` | `1` |
 | Target chunk duration | `20` ms |
@@ -124,7 +124,7 @@ The initial streaming contract is microphone PCM only:
 | Target chunk size | `640` bytes |
 | Maximum chunk size | `3200` bytes |
 
-`pcm_f32le` is reserved in the enum for future adapters. The current streaming gateway contract accepts only `pcm_s16le`.
+`pcm_f32_le` is reserved in the enum for future adapters. The current streaming gateway contract accepts only `pcm_s16_le`.
 
 ## Binary audio chunks
 
@@ -145,7 +145,7 @@ M bytes   raw audio payload
 | `sequence` | Monotonic chunk sequence number. |
 | `sample_rate_hz` | Must be `16000`. |
 | `channels` | Must be `1`. |
-| `encoding` | Must be `pcm_s16le`. |
+| `encoding` | Must be `pcm_s16_le`. |
 | `payload_len` | Raw payload byte length. |
 | `captured_at_unix_ms` | Optional capture timestamp. |
 | `duration_ms` | Optional chunk duration. |
@@ -203,6 +203,10 @@ Response:
 ```
 
 Clients should keep a finalizing UI until they receive `voice/session/result`.
+
+## Audio integrity
+
+A start response can advertise `audio_integrity_version`. For an integrity-enabled session, finalize with `audio_integrity.next_sequence` and `audio_integrity.normalized_samples`, calculated from the finalized capture chunks. These fields describe the complete normalized stream and allow the Gateway to detect incomplete or conflicting audio. Use the integrity version negotiated for the session when submitting a voice turn.
 
 ## Result
 

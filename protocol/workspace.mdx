@@ -15,6 +15,7 @@ Threads are the primary conversation container. A thread has a workspace, mode (
 | `workspace/default` | `WorkspaceDefaultParams` | `WorkspaceDefaultResponse` | Return or create the default workspace. |
 | `workspace/create` | `WorkspaceCreateParams` | `WorkspaceCreateResponse` | Create a workspace by caller-provided `workspace_id`. |
 | `workspace/select` | `WorkspaceSelectParams` | `WorkspaceSelectResponse` | Select a workspace for the current connection and optionally make it current. |
+| `workspace/push` | `WorkspacePushParams` | `WorkspacePushResponse` | Register demand for live workspace projections. |
 | `workspace/update` | `WorkspaceUpdateParams` | `WorkspaceUpdateResponse` | Update workspace metadata such as the display name. |
 
 ## Workspace shape
@@ -149,6 +150,14 @@ Use `workspace/update` to rename a workspace.
 }
 ```
 
+## Opt-in workspace push
+
+Call `workspace/push` with `WorkspacePushParams` to register connection-owned demand. Supply the workspace, a fresh opaque `epoch`, and the requested `tree`, `threadSections` and `inbox` slices. Loaded thread IDs, run IDs and the inbox cursor allow reconciliation of existing client state. The response indicates whether scoped push is supported.
+
+The first accepted notification for an epoch is a snapshot at revision one. Apply absolute patches in revision order within that workspace and epoch. Bootstrap again after reconnect, a revision gap, or `resyncRequired`. The thread section snapshot can arrive in bounded pages. Wait for its `snapshot_end` before presenting it as complete. Section rows combine unread count, active task work and last activity.
+
+Read the checked-in `workspace_push_params.json` and `workspace_push_notification.json` for field casing and optional patch types.
+
 ## Workspace notifications
 
 The gateway sends `workspace/changed` when a workspace is created, updated, or when the current workspace changes. The notification payload has `kind` (`created`, `updated`, or `current_changed`) and `workspace`.
@@ -194,8 +203,6 @@ The gateway sends `workspace/changed` when a workspace is created, updated, or w
 }
 ```
 
-Important fields:
-
 | Field | Notes |
 |---|---|
 | `thread_id` | Client-provided id. |
@@ -215,7 +222,13 @@ Response:
     "workspace_id": "ws_000000000000000001",
     "name": "Research",
     "mode": "Agent",
-    "status": "Idle"
+    "status": "Idle",
+    "preview": "",
+    "model": "google/gemini-3-flash-preview",
+    "model_provider": "openrouter",
+    "created_at": 1777900000,
+    "updated_at": 1777900000,
+    "turns": []
   },
   "sandbox": {
     "mode": "FullAccess"
@@ -225,7 +238,7 @@ Response:
 
 ## Thread tree
 
-`thread/tree` returns all threads plus folders and placement rows for a workspace. Clients should use this instead of trying to infer sidebar layout from thread rows alone.
+`thread/tree` returns the workspace's threads, folders, and placement rows. Use the placements to lay out the sidebar.
 
 ```json
 {
@@ -255,7 +268,7 @@ Result shape:
 
 ## Timeline and thread access
 
-Use `thread/timeline/page` for the semantic conversation projection. It returns paginated blocks for messages, turn work, detached task runs, assistant output, terminal state, and pending runtime requests. Use `turn/items/page` for raw item events inside a specific turn. Neither API is the agent's semantic recall surface; thread episodic context is an internal bounded prompt layer described in [Thread Episodic Context](/architecture/thread-episodic-context).
+Use `thread/timeline/page` for the semantic conversation projection. It returns paginated blocks for messages, turn work, detached task runs, assistant output, terminal state, and pending runtime requests. Use `turn/items/page` for raw item events inside a specific turn. Both APIs serve clients. For semantic recall, the agent uses the bounded internal prompt layer described in [Thread Episodic Context](/architecture/thread-episodic-context).
 
 Thread access also includes participant membership and a per-principal read cursor. Participant changes publish `thread/participants/changed`; read progress publishes `thread/read/changed`. Clients should refetch the affected thread or timeline after either notification.
 

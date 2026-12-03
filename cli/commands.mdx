@@ -4,7 +4,7 @@ description: "Reference for the pioneer CLI commands and common flags."
 icon: "code"
 ---
 
-This reference covers direct gateway management. If you normally use the desktop app, start with [CLI Overview](/cli/overview) and use this page when you need a command or flag.
+These commands run in a terminal on the Gateway host. See [CLI Overview](/cli/overview) to find service and diagnostic commands. For connecting a second client to an existing account, start with [device activation](/desktop/account-and-collaboration#activate-a-device).
 
 <Note>
   Commands that print an activation code or manage secrets can affect gateway access. Read the details near the command before running it.
@@ -87,14 +87,14 @@ Human output includes:
 
 ## `pioneer device create`
 
-Create a pending client device and print a one-time activation code.
+Create a pending device for the Gateway’s **Superuser** account and print its one-time activation code.
 
 ```bash
 pioneer device create
 pioneer device create --json
 ```
 
-Run this on the gateway host when adding a desktop or mobile client. Enter the displayed code in the client's gateway activation flow. The code is short-lived and creates a session for that client; it is not a reusable bearer token.
+Run this on the Gateway host only when setting up a device that should sign in as Superuser. Enter the code in that client's activation flow before it expires. For a colleague, [send an invitation](/desktop/account-and-collaboration#invitations). An existing member can add a device from their own **Devices** screen or use an [account-specific recovery activation](/desktop/account-and-collaboration#members-and-workspaces).
 
 The JSON form includes the device id, session id, gateway id, expiry, and activation code. Protect the output until it has been used. The gateway limits failed activation attempts.
 
@@ -116,7 +116,7 @@ Human output includes:
 - runtime directory and keystore file permission health
 - MCP orphan secret status
 
-If `gateway.db` does not exist yet, MCP orphan status is reported as unavailable.
+If the configured Gateway database cannot be inspected, MCP orphan status is reported as unavailable.
 
 ## `pioneer secrets garbage-collection`
 
@@ -128,7 +128,7 @@ pioneer secrets garbage-collection --dry-run
 pioneer secrets garbage-collection --json
 ```
 
-The command compares stored MCP secret refs with active MCP installation refs in `gateway.db`. It only deletes MCP secret values, and it refuses to run when `gateway.db` is missing. Use `--dry-run` to inspect counts without deleting anything.
+The command compares stored MCP secret refs with active MCP installation refs in PostgreSQL. It only deletes MCP secret values, and it refuses to run when it cannot verify active refs against PostgreSQL. Use `--dry-run` to inspect counts without deleting anything.
 
 ## `pioneer stop`
 
@@ -144,15 +144,42 @@ pioneer stop
 
 ## `pioneer task-invariants`
 
-Scan a gateway SQLite database for task runtime invariant violations.
+Scan the configured Gateway PostgreSQL database for task runtime invariant violations.
 
 ```bash
-pioneer task-invariants --db <path>
-pioneer task-invariants --db ~/.pioneer/gateway.db --json
-pioneer task-invariants --db ~/.pioneer/gateway.db --stale-turn-after-seconds 120
+pioneer task-invariants
+pioneer task-invariants --json
+pioneer task-invariants --stale-turn-after-seconds 120
 ```
 
 The command exits non-zero when it finds violations. Use `--json` for automation and `--stale-turn-after-seconds` to tune stale turn detection.
+
+## `pioneer dev app`
+
+Register, list, or remove a Dev App connection on the local Gateway. The CLI uses the Desktop Gateway registry and the selected workspace. `--workspace <id>` and `--gateway <registry-id>` override those selections.
+
+```bash
+pioneer dev app list
+pioneer dev app remove "$DEV_APP_ID"
+```
+
+Use the [private registration procedure](/develop-apps/local-development#register-a-project) to run `pioneer dev app add` and save its credential JSON. Use the connection ID from `list` for removal. See [Local development](/develop-apps/local-development) for the full setup and [PAS CLI](/develop-apps/pas) for release publication.
+
+## `pioneer diagnostics`
+
+List live diagnostic targets or select a specific process or run. The selected application controls observation through its diagnostic consent settings.
+
+```bash
+pioneer diagnostics list
+pioneer diagnostics snapshot --target gateway
+pioneer diagnostics cpu --target gateway --seconds 10 --frequency 99
+```
+
+The parser also supports `sql-cpu`, `allocations`, `allocation-history`, `live-allocations`, `vm`, `bundle`, `cancel`, `launch-memory`, and `validate-symbols`. Capture availability depends on the platform and selected target. Native samples can use `--child <generation>` to select a registered child. SQL CPU capture has its own sampling policy.
+
+## `pioneer gateway-service`
+
+Run Gateway in the foreground. In a debug build, `--environment production` selects production configuration and runtime paths. Omit the flag for the binary's default environment. The managed service commands remain `pioneer start` and `pioneer stop`.
 
 ## `pioneer version`
 
@@ -180,7 +207,7 @@ pioneer -h
 | Option | Meaning |
 | --- | --- |
 | `--source local` | Use a local gateway asset and local checksum file |
-| `--source release` | Download a release asset from GitHub Releases |
+| `--source release` | Download a release asset from [GitHub Releases](https://github.com/pioneerdotai/pioneer/releases) |
 | `--source channel` | Require an explicit `--channel` and use that release channel |
 | `--asset <path>` | Local gateway archive path |
 | `--checksums <path>` | Local `SHA256SUMS` path |
@@ -203,11 +230,11 @@ The native installer flow:
 8. Checks gateway health.
 9. Rolls back on failure.
 
-When `--json` is used, install/start output can include `warnings`. Treat these as service lifecycle caveats that did not prevent the gateway from starting. Linux headless persistence failures are blocking for script/manual installs because a `systemd --user` service without linger will stop when the login session ends.
+When `--json` is used, install/start output can include `warnings`. These describe service lifecycle problems that still allowed the gateway to start. Linux headless persistence failures are blocking for script/manual installs because a `systemd --user` service without linger will stop when the login session ends.
 
 ## Further reading
 
 - [Gateway Architecture](/architecture/gateway) explains what the service does after `pioneer start`.
 - [Identity and authentication](/architecture/identity-and-authorization) explains device activation, sessions, invitations, and capability checks.
 - [Secret Storage](/architecture/secrets) explains `pioneer secrets` and credential storage.
-- [Persistence](/architecture/persistence) explains the SQLite state inspected by `pioneer task-invariants`.
+- [Persistence](/architecture/persistence) explains the PostgreSQL state inspected by `pioneer task-invariants`.

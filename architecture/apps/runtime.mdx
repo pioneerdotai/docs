@@ -1,0 +1,48 @@
+---
+title: "App runtime"
+description: "Understand managed Linux sandboxes, startup admission, storage mounts, readiness, idle unload, and recovery."
+---
+
+Gateway supervises managed App backends with Microsandbox. The durable installation and its package revision live in PostgreSQL and on disk. A live execution belongs to that installation and has its own lifecycle, address, and cancellation token. Read [Package installation](/architecture/apps/installation) for the path to a validated release.
+
+## Guest environment
+
+| Gateway host | Linux sandbox architecture |
+| --- | --- |
+| Apple Silicon macOS, arm64 Linux, arm64 Windows | `linux/arm64` |
+| x86-64 Linux, x86-64 Windows | `linux/amd64` |
+| Intel macOS | Managed execution unavailable on this host. A client on it can use a supported remote Gateway. |
+
+Gateway selects an image for `node`, `python`, `native`, or `wasm` from its committed [runtime catalog](https://github.com/pioneerdotai/pioneer/blob/main/packaging/app-runtimes/runtime-catalog.candidate.json). The images are pinned by digest. See the [runtime image recipes](https://github.com/pioneerdotai/pioneer/tree/main/packaging/app-runtimes) for the interpreters, libraries, and launcher versions. The App process runs as UID and GID `65532` inside the sandbox.
+
+| Path or endpoint | Owner and behavior |
+| --- | --- |
+| `/app` | Read-only validated package tree, exported as `APP_ROOT`. The process starts in `/app/<runtime.cwd>`. |
+| `/payload` | Read-only subtree for the selected Linux architecture, mounted when declared. |
+| `/data` | Writable installation directory, exported as `APP_DATA`. Gateway mounts it into each new execution. |
+| `/pioneer/bootstrap.json` | Read-only execution bootstrap, selected by `PIONEER_BOOTSTRAP`. It includes the execution ID, view proxy credential, and Host API configuration. |
+| Sandbox HTTP port | Taken from `runtime.port`. Gateway binds the forwarded port to host loopback and keeps it internal. |
+| Host API | Limited Gateway endpoint for the execution's advertised capabilities. |
+
+Gateway reserves memory and storage capacity before launching the sandbox. It accounts for SDK image and root-disk preparation and the existing contents of the App data directory. It applies the runtime's network policy with public egress and an explicit host TCP allowance for the Gateway port.
+
+## Startup and readiness
+
+1. Gateway admits startup after checking the package revision, lifecycle state, platform, and capacity. It prepares the private Microsandbox runtime and digest-pinned image when needed.
+2. It creates a new execution ID and two credentials, writes the bootstrap, configures the mounts and forwarding, and starts the manifest's command as argv.
+3. It probes the readiness path through the forwarded port. A request with the execution credential must succeed. A request without it must fail with `401` or `403`.
+4. Gateway publishes live state separately from installation status. A ready execution can receive App view traffic and hosted MCP calls.
+
+`apps/runtime_info` reports live state, execution ID when available, and a diagnostic on failure. Gateway returns runtime logs only to a superuser. See [Troubleshooting](/develop-apps/troubleshooting#the-installed-app-stays-in-starting) for a startup checklist.
+
+## Demand and idle unload
+
+A live managed App has activity holds for admitted uses such as a view lease or a hosted MCP call. An eligible use can trigger a start after idle unload. An active hold prevents idle unload until it is released. Once the App is ready, the hosted MCP actor can collect its initial catalog. A later agent call can then find the tool even while the App is suspended.
+
+The default idle timeout is 30 minutes. Gateway configuration and workspace settings can change it, and an App can opt out of automatic unload. Idle unload disposes of the execution and cancels its credentials while the installed package and data remain. See [Manage Apps](/apps/managing) for the user-facing policy.
+
+## Stop, recover, and replace
+
+Gateway fences admissions as an App becomes disabled or leaves its installed state. The runtime owner cancels the execution, releases Host API resources, and cleans up the sandbox and its bootstrap. Package replacement waits for the relevant stop to settle before swapping the published tree. When Gateway restarts, it reconciles its private Microsandbox home before retrying lifecycle work. A replacement execution receives a new identity and bootstrap.
+
+The [runtime owner](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps/runtime.rs), [provisioning](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps/provision.rs), [capacity checks](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps/host_capacity.rs), and [storage admission](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps/storage.rs) implement this path.

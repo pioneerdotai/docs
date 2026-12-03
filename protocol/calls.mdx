@@ -1,0 +1,30 @@
+---
+title: "Thread Calls API"
+description: "Thread voice and video call state, participant transitions, media connection, and call history."
+---
+
+The Gateway manages call state and admission through `thread/call`. The client manages the microphone and camera, and LiveKit carries the media. Use [Voice API](/protocol/voice) for recorded input sent for transcription.
+
+## Request
+
+`ThreadCallParams` contains `workspace_id`, `thread_id` and an `action` object tagged by `kind`.
+
+| Action | Fields | Purpose |
+|---|---|---|
+| `status` | optional `call_id` | Read current or specific call state. |
+| `history` | optional `before_call_id` | Read past calls with a keyset cursor. |
+| `start` | `request_key` | Initiate a call with a stable request identity. |
+| `change` | `call_id`, `revision`, `transition` | Apply `join`, `decline`, `leave`, `hold`, or `resume` against a known revision. |
+| `keep_held` | `call_id` | Retain held call state. |
+| `connect` | `call_id` | Obtain media connection details when admitted. |
+| `restore` | `call_id`, `media_identity` | Restore a known media participant. |
+| `disconnect` | `call_id`, `media_identity`, optional `resume_key` | Record a media disconnect. |
+| `resume` | `call_id`, `media_identity`, `resume_key` | Resume a recoverably disconnected media session. |
+
+A response contains a nullable `call` snapshot and optional `credentials` or `history`. The snapshot has a revision, phase (`ringing`, `active`, `ended`), participants, and optional end reason. Media credentials contain `url`, `token`, and `expires_at_unix`. Use the signaling URL returned by Gateway. Refresh call state on `thread/call/changed` and after reconnect.
+
+See the generated `thread_call_params.json` and `thread_call_response.json` schemas, plus `crates/protocol/src/calls.rs`. [Configuration](/configuration/reference#thread-activity-outbound-transport-and-calls) covers host defaults.
+
+## Media transport
+
+Gateway routes LiveKit signaling through `/rtc` or `/rtc/v1` when using its signaling proxy. The corresponding `/validate` endpoints validate media admission. Call signaling uses call credentials issued for the media session. Clients should use the URL and credential returned by the call RPC and refresh the call state before retrying a transition that failed a revision check.

@@ -3,11 +3,11 @@ title: "Artifact Store"
 description: "Workspace-scoped file storage, metadata, bindings, previews, uploads, downloads, and provider attachment reuse."
 ---
 
-Artifacts are Pioneer's durable file layer. They keep file bytes out of transient chat UI state and give the gateway a stable way to store, list, preview, download, and reuse files that are uploaded by users or produced by agents.
+An artifact is a file a user uploaded or an agent produced. The Gateway stores the file so clients can list, preview, download, and reuse it across chat sessions.
 
-The core rule is simple: artifacts are workspace scoped and gateway owned. The desktop app may cache previews or downloaded copies, but the gateway is the source of truth for artifact bytes and metadata.
+The Gateway owns artifact bytes and metadata for each workspace. The desktop app can cache previews and downloaded copies.
 
-Artifacts also participate in conversation continuity. Pioneer does not keep re-sending every old file to the model. Instead, it keeps compact artifact references attached to the exact conversation messages or recalled thread-context snippets where those artifacts appeared. The model can request the artifact domain and read a specific artifact only when it needs the content.
+Pioneer attaches compact artifact references to the messages or recalled thread-context snippets where each file appeared. This lets it reuse a file without sending every old file to the model again. The model can request the artifact domain and read a specific artifact only when it needs the content.
 
 ## Responsibilities
 
@@ -42,7 +42,7 @@ Agent-created result files use a separate turn-scoped staging directory before t
 <runtime_home>/artifact-output/<workspace_id>/<thread_id>/<turn_id>/
 ```
 
-The staging directory is exposed to the model and tools as `PIONEER_ARTIFACT_OUTPUT_DIR`. It is not durable storage and it is not a protocol identity. `artifact_prepare` allocates a safe path inside this directory, and `artifact_register` imports the completed regular file into the canonical blob store.
+The staging directory is exposed to the model and tools as `PIONEER_ARTIFACT_OUTPUT_DIR`. Use this directory only for temporary files. Its path cannot identify an artifact in the protocol. `artifact_prepare` allocates a safe path inside this directory, and `artifact_register` imports the completed regular file into the canonical blob store.
 
 The storage key is derived from the SHA-256 digest. The physical store deduplicates identical blobs inside the same workspace and validates existing blobs before reusing them.
 
@@ -50,7 +50,7 @@ Desktop artifact files are separate. The desktop stores verified immutable conte
 
 ## Database model
 
-Artifact metadata lives in `gateway.db`.
+Artifact metadata lives in Gateway PostgreSQL.
 
 | Table | Purpose |
 |---|---|
@@ -62,7 +62,7 @@ Artifact metadata lives in `gateway.db`.
 | `artifact_external_ref` | Provider-specific upload refs so the same artifact can be reused with a model provider without re-uploading every time. |
 | `artifact_upload_session` | Schema support for upload session bookkeeping. The active WebSocket chunk path also keeps connection-bound session state in the gateway. |
 
-The binding table is what makes list-by-thread, list-by-turn, and list-by-message fast and explicit. Do not infer artifact membership from file paths.
+The binding table supports fast lookups by thread, turn, or message. Do not infer artifact membership from file paths.
 
 ## Identity and versions
 
@@ -112,6 +112,8 @@ Clients should treat projection state independently from artifact state. An arti
 
 ## Remote gateway boundary
 
+To trace a preview, first find the artifact version and projection through its metadata contract, then follow delivery in `crates/gateway/src/artifact_delivery.rs` and `crates/gateway/src/transport/http`. For a historical link, also follow the message, turn, or item binding. A byte cache hit in the client cannot replace the Gateway permission check for a new view grant.
+
 The desktop app never reads the gateway filesystem directly. This is required for remote gateways.
 
 For uploads, the desktop streams local bytes to the gateway and the gateway persists them as artifacts. For previews, downloads, and open/reveal actions, native clients use authenticated `GET`/`HEAD` requests under `/storage/...`, with Range/ETag resume and final size/SHA-256 verification. A browser or system viewer receives only a short-lived, session-bound `/storage/views/...` grant URL.
@@ -120,7 +122,7 @@ Any new desktop artifact feature must use the shared authenticated HTTP transpor
 
 ## Provider attachment reuse
 
-Model providers often require their own file upload step before an attachment can be used in a request. Pioneer keeps that provider-specific state in `artifact_external_ref`.
+Many providers require Pioneer to upload a file before it can attach that file to a request. Pioneer keeps that provider-specific state in `artifact_external_ref`.
 
 The cache key includes workspace, artifact, optional version, provider, optional model family, and transport kind. Expired refs are pruned and ignored. Provider attachment reuse therefore stays workspace scoped and replaces the previous standalone attachment cache.
 
@@ -143,7 +145,7 @@ The model can tell that a past message had a photo, PDF, CSV, screenshot, or gen
 
 If the model needs content, it must reveal the hidden `artifact` tool domain and call `artifact_read` for the exact artifact ids it wants. `artifact_read` can return text-like content directly or provide a provider attachment for binary/image-like content. The tool does not accept a workspace id from the model; the gateway resolves workspace and authorization from the current turn context.
 
-This design keeps three things separate:
+Artifact references have three uses.
 
 | Surface | What the model sees | When bytes are loaded |
 | --- | --- | --- |
@@ -161,7 +163,7 @@ The artifact boundary is designed for local and remote gateways:
 - `artifact_register` accepts files only from allowed roots such as the workspace and turn-scoped artifact output directory, plus any explicit path the user allowed for that turn.
 - Symlink escapes are rejected after canonicalization.
 - Directories, device files, sockets, pipes, and other non-regular files are rejected.
-- MIME type and artifact kind are derived from declared data, sniffing, and file extension rather than trusted blindly from the model.
+- Pioneer determines MIME type and artifact kind from the declared data, file contents, and extension. A model declaration alone is insufficient.
 - Per-file size limits, workspace byte quotas, and workspace file-count quotas are checked before a blob is committed.
 - Blob writes, metadata writes, version creation, and binding creation are transactional at the service/repository boundary. Failed registration cleans up partial temp state and does not create a misleading thread artifact.
 - Staging directories and upload session directories are temporary; GC may remove expired staging/output bytes after their TTL.

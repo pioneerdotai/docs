@@ -4,7 +4,7 @@ description: "Configure the Pioneer gateway with user config files and environme
 icon: "gear"
 ---
 
-Most users can start with the desktop or mobile app and provider settings. Use config files for gateway behavior, bind addresses, tool limits, database settings, CLI runtime defaults, remote-access relay settings, or development paths.
+Gateway administrators can change host settings such as the listen address and database. To choose a model, go to [Providers](/providers/overview). For appearance, device sessions, or opening files, use [the app settings](/desktop/overview#settings).
 
 ## How configuration is loaded
 
@@ -15,10 +15,10 @@ Pioneer loads configuration in layers:
     Defaults are compiled from the source tree's `config/default.toml`.
   </Step>
   <Step title="Development local config">
-    Debug builds also load `config/local.toml`.
+    Development loads the built-in `config/dev.toml` profile and optional repository `config/local.toml`.
   </Step>
   <Step title="User config file">
-    Release builds load the platform user config file.
+    The selected runtime profile loads its platform user configuration.
   </Step>
   <Step title="Explicit config override">
     `PIONEER_CONFIG` can point to a config file.
@@ -39,8 +39,6 @@ Development builds use `pioneer-dev` config paths.
 
 ## Bind address
 
-The most common config change is the gateway bind address.
-
 Default production gateway:
 
 ```toml
@@ -56,8 +54,10 @@ listen_addr = "127.0.0.1:17878"
 ```
 
 <Warning>
-  Binding to `0.0.0.0` makes the gateway reachable from other machines if the firewall allows it. Only do this intentionally.
+  Binding to `0.0.0.0` makes the gateway reachable from other machines if the firewall allows it. Use this address only if you want to allow remote connections.
 </Warning>
+
+Development uses port `18778` by default, a separate service name and runtime home, and a separate desktop OAuth callback port. See the repository's `config/dev.toml` for the development profile.
 
 ## Runtime home
 
@@ -77,12 +77,11 @@ home_directory = ".pioneer.dev"
 
 The runtime home contains state such as:
 
-- gateway database
+- bundled PostgreSQL cluster, when used
 - keystore database
 - install state
 - gateway settings
 - editable identity files (`SOUL.md`, `IDENTITY.md`)
-- memory capsules and thread-context indexes
 - skills
 - computer-use artifacts
 - remote-access runtime files
@@ -93,28 +92,23 @@ On startup, the gateway creates missing `SOUL.md` and `IDENTITY.md` files in run
 
 Provider keys are stored in the gateway keystore and scoped to a workspace.
 
-As a result:
-
 - each workspace has its own provider credentials
 - remote gateways need their own provider setup
 - switching workspace or gateway also switches provider settings
 
-Operational details for `keystore.db` are covered in [Secret Storage](/architecture/secrets).
+For details on operating `keystore.db`, see [Secret Storage](/architecture/secrets).
 
 ## Database settings
 
-Gateway database settings live under `[gateway.database]`.
+Packaged Gateway releases include PostgreSQL 19 and pgvector. Gateway initializes its private cluster under `postgres/data` in the runtime home and reuses it on later starts. A PostgreSQL major version change requires a PostgreSQL upgrade before reusing the cluster.
 
-Common defaults:
+For external PostgreSQL 18 or 19, provision a dedicated writable database with pgvector available and give the configured role permission to apply migrations. Set `DATABASE_URL` in the Gateway process environment or in `.env` in the runtime home, under the service account. Use the writable primary for a cluster and one active Gateway per database.
 
-```toml
-[gateway.database]
-file_name = "gateway.db"
-max_connections = 1
-acquire_timeout_ms = 30000
+```dotenv
+DATABASE_URL=postgresql://pioneer_app:YOUR_PASSWORD@db.example.com:5432/pioneer?sslmode=verify-full
 ```
 
-Most users should leave these alone.
+In development, database URL precedence is `gateway.database.development_url`, the process environment or the saved development service override, the repository-root `.env`, and the development runtime home's `.env`. Use a database dedicated to development. See the [Settings Reference](/configuration/reference#database-settings) for pool settings.
 
 ## Tool safety settings
 
@@ -159,8 +153,6 @@ The runtime enable flag and remote-access key are managed through `settings/upda
 
 ## Environment variables
 
-Useful environment variables:
-
 | Variable | Purpose |
 | --- | --- |
 | `PIONEER_CONFIG` | Load an explicit config file |
@@ -173,8 +165,6 @@ Useful environment variables:
 
 ## Apply changes
 
-There are two kinds of settings.
-
 App config files provide startup defaults and operator-managed configuration. After changing app config:
 
 ```bash
@@ -185,17 +175,17 @@ pioneer status
 
 For desktop-managed local gateways, restart the gateway from the desktop app if available.
 
-Runtime settings such as memory switches, thread-context switches, CLI runtime instances, keep-awake, and remote-access controls are gateway-owned but can be changed through `settings/update`. Clients should use the settings API instead of editing `gateway-settings.toml` directly. Those settings are meant to refresh the relevant runtime systems without making the user restart just to toggle behavior.
+Runtime settings such as memory switches, thread-context switches, CLI runtime instances, keep-awake, and remote-access controls are gateway-owned but can be changed through `settings/update`. Clients should use the settings API instead of editing `gateway-settings.toml` directly. The Gateway applies these changes to the affected runtime systems without a restart.
 
 ## Related pages
 
 <Card title="Configuration Reference" icon="list" href="/configuration/reference">
-  View important config keys and examples.
+  Look up a configuration key and see how to set it.
 </Card>
 
 ## Further reading
 
 - [Gateway Architecture](/architecture/gateway) explains which systems read gateway settings at runtime.
-- [Persistence](/architecture/persistence) explains `gateway.db`, runtime home, and migration behavior.
+- [Persistence](/architecture/persistence) explains PostgreSQL, runtime home, and migration behavior.
 - [Secret Storage](/architecture/secrets) explains why secret values are stored outside ordinary config.
 - [Protocol Layer](/architecture/protocol) explains how clients use `settings/get` and `settings/update`.

@@ -32,7 +32,7 @@ Patch history reads are authorized against the source thread, turn, execution sc
 | `filesystem` | `pending`, `complete`, or `incomplete`. |
 | `first_missing_ordinal` | Optional first missing commit ordinal. |
 
-Use these fields when labeling a diff. A provider aggregate can be useful while still being less exact than a native engine record.
+Use the coverage fields to label the diff. A provider aggregate can have less coverage than a native engine record.
 
 ## History views
 
@@ -48,15 +48,15 @@ Patch records expose authority, provenance, exactness, outcome, content-addresse
 
 ## File view grant
 
-The file viewer does not receive a raw path and read it locally. A client sends the thread, optional turn and item context, and the markdown link href to `thread/file/view_grant/create`:
+The file viewer does not receive a raw path and read it locally. A client sends the thread, turn and item context, and the markdown link href to `thread/file/view_grant/create`:
 
 ```json
 {
   "method": "thread/file/view_grant/create",
   "params": {
-    "threadId": "thr_000000000000000001",
-    "turnId": "trn_000000000000000001",
-    "itemId": "itm_000000000000000001",
+    "thread_id": "thr_000000000000000001",
+    "turn_id": "trn_000000000000000001",
+    "item_id": "itm_000000000000000001",
     "href": "src/main.rs:42"
   }
 }
@@ -64,7 +64,7 @@ The file viewer does not receive a raw path and read it locally. A client sends 
 
 The response contains a relative `/storage/views/...` URL, expiry, file name, content type, byte size, and optional line and column. The gateway resolves and authorizes the workspace path. Text files are bounded to 10 MiB and are not silently truncated.
 
-The client uses the relative URL with the authenticated gateway base URL. The grant is short lived and tied to the session and resolved file scope. A browser or system viewer receives only this grant URL, not a durable bearer credential.
+The client uses the relative URL with the authenticated gateway base URL. The grant expires quickly and applies only to the session and resolved file scope. A browser or system viewer receives only this grant URL, not a durable bearer credential.
 
 ## Related protocol surfaces
 

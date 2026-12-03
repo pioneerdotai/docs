@@ -15,7 +15,7 @@ The snapshot combines user-visible permission behavior with concrete execution c
 - CLI-backed runtimes use their provider-native sandbox and approval capabilities when available;
 - every decision is auditable through durable turn events.
 
-This page describes the gateway-side security contract. The user-facing overview is [Permission Modes](/getting-started/permissions), and the protocol shape is documented in [Turns API](/protocol/turns).
+See [Permission Modes](/getting-started/permissions) for composer controls and [Turns API](/protocol/turns) for the wire contract.
 
 ## Main types
 
@@ -70,7 +70,7 @@ Current built-in modes use `allow` and `ask`; the protocol and evaluator also su
 | `network` | `enabled`, `restricted`, or `disabled`, with domain allow/deny lists and localhost/socket flags. Restricted built-in modes start with network disabled and can receive grants through approved requests. |
 | `process` | Shell enabled flag, stdin/session inheritance flags, environment filtering, max duration, denied commands, and allowed command families. Restricted modes filter token/secret/password-like environment names. |
 | `approval` | Which approval scopes are allowed. Built-in restricted modes allow `allow_once` and `allow_for_turn`; they do not allow session-wide or always grants. |
-| `backend` | Native, Codex CLI, or Claude CLI execution backend plus the sandbox backend selected for that turn. |
+| `backend` | Native API or a CLI execution backend, including Codex, Claude and OpenCode, plus the sandbox backend selected for that turn. |
 | `enforcement` | `active`, `partially_active`, or `unavailable`. Degradations name missing backend capabilities such as filesystem, network, process, approval, or sandbox backend. |
 | `parent_cap` | Present when a task/subagent turn inherits a narrower parent/task security cap. |
 
@@ -99,6 +99,8 @@ For native API-provider turns, restricted modes use the native sandbox backend: 
 The source is persisted with the profile snapshot and repeated in permission audit events. Clients can show both the policy that applied and where it came from.
 
 ## Evaluation flow
+
+Begin at the execution entry point when a request fails. An authorization denial in Gateway dispatch occurs before the turn permission snapshot is evaluated. For an admitted native tool, inspect the normalized permission request and enforcement in the tools runtime. For a CLI tool, inspect the runtime permission translation and its pending request surface.
 
 Permission evaluation happens inside the normal tools runtime, not in individual client shells.
 
@@ -150,7 +152,7 @@ The evaluator classifies tool calls into `TurnPermissionActionKind`:
 - `internal`
 - `unknown`
 
-Approval requests include the tool name, action kind, a normalized `scope_hash`, a machine-readable reason, an optional summary, display details, and `visible_thread_ids` when the approval UI should associate the request with more than one visible thread. The `scope_hash` is used for the `allow_for_turn` cache: if the user allows the same normalized action scope for the rest of the turn, later matching asks can proceed without opening another prompt.
+Approval requests include the tool name, action kind, a normalized `scope_hash`, a machine-readable reason, an optional summary, display details, and `visible_thread_ids` when the approval UI should associate the request with more than one visible thread. The `scope_hash` identifies the approved scope in the `allow_for_turn` cache. Once the user approves a normalized action scope for the rest of the turn, matching requests can proceed without another prompt.
 
 ## Filesystem, network, and process enforcement
 
@@ -208,7 +210,7 @@ CLI-backed turns use the same Pioneer permission profile at the protocol boundar
 | `auto_accept_edits` | `on-request` as a stricter fallback | `acceptEdits` |
 | `supervised` | `on-request` | `default` |
 
-Codex currently has no distinct policy that matches Pioneer's `auto_accept_edits` exactly, so the adapter intentionally uses the stricter `on-request` fallback and records that mapping quality.
+Codex lacks an equivalent to `auto_accept_edits`. Pioneer uses the stricter `on-request` policy and records the mapping quality.
 
 CLI runtime requests opened by the native runtime still use the CLI runtime pending-request surface (`cli_runtime/request/respond`). Pioneer turn permission requests from the native tools runtime use `turn/permission/request/respond`.
 

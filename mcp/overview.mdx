@@ -1,71 +1,30 @@
 ---
-title: "MCP Servers Overview"
-description: "Connect tools and resources to Pioneer through Model Context Protocol."
+title: "Connect External Tools with MCP"
+description: "Give the agent access to information or actions in another service."
 icon: "plug"
 ---
 
-MCP servers let Pioneer use tools and resources provided by external systems.
-
-Pioneer supports servers built for [Model Context Protocol](https://modelcontextprotocol.io/docs/getting-started/intro), the open standard for connecting AI applications to external systems such as tools, data sources, and workflows.
-
-Use MCP when a model needs to query a database, call an internal service, read a documentation system, or use a company-specific integration. The gateway connects to the MCP server, discovers its capabilities, and exposes the allowed ones to agents.
-
-Agents do not connect to MCP servers directly. The gateway runs the connection, tracks health, catalogs tools, applies policy, and keeps the integration tied to the selected environment.
+MCP is a connection Pioneer can use to reach tools or information outside the conversation. For example, a connected project service could let the agent look up the status of an action item. The connection is called an **MCP server** in Pioneer.
 
 ## What MCP is for
 
-Use MCP when there is an existing system you want Pioneer to work with instead of reimplementing it as prompts or shell commands.
-
-A local MCP server might expose developer tools on your machine. A remote MCP service might expose internal APIs. A database MCP server might give agents controlled ways to inspect data. A documentation MCP server might let agents search private docs.
-
-Ask whether the capability should belong to the gateway and be available across threads or tasks. If it should, MCP is a better fit than pasting instructions into one thread.
+Use MCP when the assistant needs to read up-to-date information or take a permitted action in an outside service. A [skill](/skills/overview) supplies reusable instructions for how to do a job. It can tell the agent how to use an MCP connection that is already available.
 
 ## Workspace scope
 
-MCP connections are installed for the current workspace on the gateway.
-
-Workspace scope keeps environments separate. A work workspace can connect to work systems, a personal workspace to personal tools, and a sandbox workspace can test new servers before they reach important systems. Use a separate gateway when the server must run on another machine or security boundary.
-
-MCP secrets are scoped the same way. Pioneer keeps visible MCP settings redacted and stores actual secret values, such as `env` and `headers`, in the gateway secret store.
-
-HTTP MCP servers that require OAuth can use browser sign-in. The client handles the redirect and returns the authorization result to the gateway; access and refresh tokens stay in the gateway secret store. See [Connecting MCP Servers](/mcp/connecting) for the desktop flow and [MCP API](/protocol/mcp) for client integrations.
+The connection is configured on the Gateway for the appropriate workspace or account scope. A remote Gateway needs to reach the service itself. Select the workspace that should have the connection before installing or using it. Some services also require you to sign in.
 
 ## Enabled and implicit MCP
 
-MCP servers can be enabled or disabled. A disabled server can stay configured on the gateway, but agents should not use its tools.
-
-Enabled MCP servers can be **implicit** or **not implicit**. An implicit MCP server can have its tools considered automatically when Pioneer decides they are relevant. A not implicit MCP server stays available, but agents should use its tools only when you explicitly select that MCP capability or ask for it.
-
-Newly installed MCP servers start not implicit by default. Use implicit mode only for trusted servers whose tools are safe and useful across many threads. Keep sensitive, destructive, noisy, or rarely needed MCP servers not implicit.
-
-<Warning>
-  MCP tools can affect whatever the MCP server can reach. Test new servers in **Supervised** mode first, and keep destructive or sensitive servers explicit-only until you trust their behavior.
-</Warning>
+A server must be enabled and available to your account and model. The **Implicit** setting controls whether the agent may discover it automatically. The first time you use a connection, select an individual tool or server in the composer so you can see which connection the request may use.
 
 ## How it feels in use
 
-After you add a server, Pioneer starts or connects to it, reads its catalog, and shows the available tools, resources, templates, and prompts. You decide what should be enabled in the current workspace and whether tools should be implicit.
-
-In a thread, use the composer add button and choose **Add MCP** to attach a whole server or specific tools to the next turn. Selected MCP capabilities appear as chips above the input and on the sent user message. If you select a whole server, Pioneer treats that as the server-level selection for the turn and suppresses duplicate individual tool selections for that server.
-
-MCP selections are not pasted into the prompt as plain text. Pioneer turns them into available tools for that turn, and calls still route through the gateway MCP service.
-
-Large MCP catalogs are supported, but they are still bounded for predictable execution. Pioneer currently caps materialized catalogs at 512 tools, limits their combined schemas to 3 MiB, and allows up to 16 concurrent MCP calls in one turn. These limits are validated consistently by the gateway and CLI-backed runtimes.
-
-For local processes, Pioneer uses stdio. For network services, it uses HTTP.
-
-<Columns cols={2}>
-  <Card title="Connecting MCP Servers" icon="link" href="/mcp/connecting">
-    Add stdio or HTTP MCP servers to a gateway.
-  </Card>
-  <Card title="MCP Catalog" icon="list" href="/mcp/catalog">
-    Inspect exposed tools, resources, and health.
-  </Card>
-</Columns>
+1. In an **Agent** thread, open the composer's add menu and choose **Add MCP**.
+2. Select the server or one permitted tool. Ask it to read a known item and report what it found.
+3. Check the tool result in the conversation. If you get a permission or sign-in error, open [the server's details](/mcp/catalog#troubleshooting).
 
 ## Further reading
 
-- [MCP Architecture](/architecture/mcp) explains installation, runtime supervision, catalogs, policy, and tool binding.
-- [Secret Storage](/architecture/secrets) explains how MCP env/header secrets are stored.
-- [Permission System](/architecture/permissions) explains how MCP read and write/unknown tool actions are evaluated and constrained by turn security policy.
-- [Tools Architecture](/architecture/tools) explains how MCP tools become model-visible tools during a turn.
+- [Install and sign in to a server](/mcp/connecting)
+- [Inspect tools and recover from errors](/mcp/catalog)

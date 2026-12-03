@@ -1,50 +1,40 @@
 ---
-title: "Workspace & Organization"
-description: "Create, switch, and rename workspaces, and decide when to use separate gateways."
+title: "Workspaces and Folders"
+description: "Choose where to work and organize conversations so you can find them again."
 icon: "folder-open"
 ---
 
-Pioneer creates a default workspace on first launch. Keep using it, or create another workspace from the selector at the top of the main thread sidebar.
-
-The active workspace is where your threads, provider keys, MCP servers, skills, tasks, settings, and artifacts come together for the gateway you are connected to. Switching workspaces changes the thread tree and the workspace-scoped configuration the app shows.
+Choose the **Gateway** first and the **workspace** second. For example, your home computer might be your Gateway for personal work, with separate workspaces for household planning and a volunteer project. Your employer might run a different Gateway with its own accounts and files.
 
 ## Manage workspaces
 
-Use the workspace selector in the left thread sidebar to:
+On Desktop, open the workspace selector above the thread tree. On Mobile, use the workspace control on **Home**. Pick a workspace from the list. If your role lets you create workspaces, choose **New workspace**, enter a name, and confirm. Use the workspace's edit or rename action to change the visible name.
 
-- switch to another workspace;
-- create a new workspace;
-- rename an existing workspace.
-
-New threads are created in the active workspace. Provider setup, MCP installation, skill availability, tasks, and artifacts are also resolved through the active workspace.
+If the workspace is missing, check the selected Gateway and whether your account has access. On a shared Gateway, ask the administrator to confirm your workspace access.
 
 ## Use workspaces for project separation
 
-Use separate workspaces when work should stay separate but can share the same gateway machine and execution environment. Projects, experiments, and personal contexts are common examples.
+When you switch workspaces, the thread list and workspace tools, provider choices, and tasks can change. If a conversation belongs with a different group, choose that group's workspace before you create the thread. Check whether the conversation is **Private** or shared with the workspace before posting.
 
-Workspaces are project and policy boundaries inside one gateway. They separate threads, provider keys, MCP servers, skills, tasks, artifacts, and workspace settings. Turn permission modes and sandbox/resource policy constrain tool work inside that gateway. Use a separate gateway when the execution environment itself should be different.
+The workspace editor can expose **Recent threads window (hours)**. Set a shorter period to surface only fresh activity, or choose **Use Gateway default** to inherit the host's setting. The window affects the **Recent** list. Older threads can still be found in the tree.
 
 ## Use gateways for environment separation
 
-Use a separate gateway when the machine, files, accounts, network access, task schedules, or security boundary should be different. A work gateway can stay near work repositories and internal tools; a home gateway can run on a personal server; a sandbox gateway can be reserved for testing tools and skills.
-
-The desktop app can connect to all of them, but gateways do not share state. Each gateway has its own database, keystore, workspaces, provider settings, skills, MCP servers, tasks, and execution environment.
+Use another Gateway when work needs a different computer, its network, or a separately managed environment. Switching workspaces within a Gateway does not change the computer running the tools. For a file from another machine, [upload a copy](/desktop/artifacts#upload-files).
 
 ## Use threads for context
 
-Inside each workspace, use threads to keep work understandable.
+Use folders for related threads and one thread for a conversation you expect to revisit. On Desktop, right-click a folder for its actions or a thread to rename it. To move a thread, drag it to the destination folder when your access permits it. On Mobile, browse the same folders from **Home**. If a folder has [saved instructions](/desktop/agents-md), moving a thread can change the instructions that apply to future agent work.
 
-Use one thread for one goal. Start a new thread when the topic changes, when you move from research to edits, or when you want a clean context. Name threads clearly so you can find them later.
+## Create or delete a folder
 
-For example, `Research MCP server options` is more useful than `Notes`, and `Fix gateway status on macOS` is more useful than `Bug`.
+Open the full **Threads** tree on Desktop. If you can manage the workspace, click the folder-plus button beside the **Threads** heading. A folder appears at the workspace root with a name such as **New folder**. Right-click it, choose **Rename**, and enter the name you want. To make it a subfolder, drag its row onto the destination folder. To delete a folder, right-click its row and choose **Delete**, then confirm if asked.
 
-<Note>
-  A workspace is a gateway-scoped product boundary. Use permission modes for turn-level control, and choose separate gateways when work needs separate host environments or OS accounts.
-</Note>
+Pioneer moves the folder's direct threads and subfolders up one level. If you delete a top-level folder, those items move to the workspace root. Subfolders keep their own contents. Check which [saved instructions](/desktop/agents-md#inheritance) apply after the move.
+
+On Mobile, tap a folder in **Home** to browse it and tap its subfolders to go deeper. For creating, renaming, moving, or deleting folders in this version, switch to Desktop with the same Gateway and workspace.
 
 ## Further reading
 
-- [Gateway Architecture](/architecture/gateway) explains why workspaces belong to a gateway.
-- [Permission System](/architecture/permissions) explains turn permission modes, sandbox/resource policy, and approval prompts.
-- [Persistence](/architecture/persistence) explains how workspace, thread, task, artifact, and event state is stored.
-- [Secret Storage](/architecture/secrets) explains how workspace-scoped provider and MCP secrets are stored.
+- [Find activity and past conversations](/desktop/threads#thread-activity-and-inbox)
+- [Workspace access and membership](/desktop/account-and-collaboration#members-and-workspaces)

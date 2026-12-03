@@ -1,0 +1,17 @@
+---
+title: "Execution Diagnostics API"
+description: "Read authorized execution facts by sequence frontier and reconcile a known operation."
+---
+
+Gateway records execution metadata for attempts, task runs, turns, and continuation windows. An observation identifies its operation and revision and can include causal links, timing, provider and model, usage, and coverage. Read views are `summary`, `timeline`, `contexts`, `attempt`, and `export`. View availability and filter behavior depend on scope.
+
+| Method | Params | Purpose |
+|---|---|---|
+| `thread/execution/observability` | `ExecutionObservabilityParams` | Read authorized thread execution and optionally permitted descendants. |
+| `workspace/execution/observability` | `WorkspaceExecutionObservabilityParams` | Read workspace-owned execution. |
+| `thread/execution/reconcile` | `ExecutionReconcileParams` | Request reconciliation for a thread operation at an expected sequence. |
+| `workspace/execution/reconcile` | `WorkspaceExecutionReconcileParams` | Request reconciliation for a workspace-owned operation at an expected sequence. |
+
+Request fields use camelCase. Keep the returned `through` frontier when paginating with `nextAfter`. The frontier freezes the recorded revisions included by the read. A running provider or tool may publish newer facts later. Use coverage fields to distinguish incomplete observation from a measured zero.
+
+A workspace read does not grant access to a thread's private records. Those require proof of thread access. The Gateway handler is in `crates/gateway/src/message/execution_observability.rs`, and request and result types are in `crates/protocol/src/execution_observability.rs`. See [Observability](/architecture/observability) for local and exported telemetry.

@@ -1,0 +1,51 @@
+---
+title: "Develop a Pioneer App"
+sidebarTitle: "Overview"
+description: "Build a Pioneer App with the languages and frameworks you already use."
+---
+
+A Pioneer App is a program you install in a Pioneer workspace. It can expose tools for an agent to call from chat, provide a screen that people open in Pioneer, or offer both. A Todo app, for example, can let someone add a task from chat and check it off later in the app. Both actions update the same list.
+
+<span id="choose-a-web-framework-for-your-view" />
+<span id="where-your-code-runs" />
+<span id="how-your-stack-fits-into-pioneer" />
+
+## Build the interface with your preferred framework
+
+If your app needs a screen, start with a web stack you know. Use Next.js or TanStack Start, build a view in React, or write plain HTML and JavaScript. Pioneer opens the page your program serves, regardless of which framework produced it.
+
+For example, you can build a React interface and ship the generated files with a native Rust executable. The executable runs in a Linux sandbox on the Gateway and serves the interface to Desktop or Mobile. If you use server-side rendering, package the framework’s server and its dependencies too. In either case, configure links and assets to load under the URL Pioneer assigns to the view. The [Next.js lesson](/develop-apps/first-app#configure-a-static-next-js-export) shows how to do this for a static export.
+
+<span id="choose-a-runtime-for-your-backend" />
+
+<span id="choose-a-backend" />
+
+## Choose a runtime
+
+For an App with a managed runtime, Gateway starts the command in your [App manifest](/develop-apps/manifest#runtime-and-ui) inside the App’s sandbox. Set `runtime.environment` to match what you intend to run there.
+
+| Runtime | What you ship |
+| --- | --- |
+| `node` | A JavaScript or TypeScript server that Node.js can run, along with its production dependencies. |
+| `python` | Your server code and any libraries it imports beyond the standard library. The runtime image includes Python. |
+| `native` | A Linux executable built for the target CPU architecture. Set the executable as the startup command. |
+| `wasm` | A WebAssembly component built for WASI. Package the `.wasm` file and start it with Wasmtime. |
+
+The [native and WebAssembly walkthrough](/develop-apps/other-runtimes) takes one small HTTP server from source to an installable App. It shows how to listen for Gateway’s readiness check and build the same program for Linux or `wasm32-wasip2`.
+
+<span id="build-an-app" />
+<span id="build-the-same-app-three-ways" />
+
+## Build your first App
+
+Choose a language and start in an empty directory. In each lesson you build a personal Todo list, open it in Pioneer, create a task from chat, check it off in the view, and ask the agent for the updated list.
+
+- [Next.js with the Pioneer App SDK](/develop-apps/first-app) uses the SDK in both the React view and the Node.js backend.
+- [Python](/develop-apps/first-app-python) uses the standard library to serve the view and handle tool calls.
+- [TypeScript](/develop-apps/first-app-typescript) runs on Node.js and shows how to authenticate requests and call the Host API directly.
+
+<span id="publish-and-maintain-an-app" />
+
+## From a local project to a release
+
+While developing, run your backend on the Gateway computer and [open the project as a Dev App](/develop-apps/local-development) in Desktop. Once it works locally, [package and install it](/develop-apps/packaging) in a test workspace so you can try the same archive your users will install. To distribute that archive through the Apps Registry, follow [Publish a release](/develop-apps/publishing).

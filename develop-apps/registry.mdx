@@ -1,0 +1,69 @@
+---
+title: "Apps Registry API"
+description: "Look up current releases, download verified archives, and understand PAS publication requests."
+---
+
+Pioneer Apps Registry stores developer profiles, App listings, and downloadable releases. Production PAS defaults to `https://registry.getpioneer.dev/apps`. Treat the configured base URL, including its path prefix, as part of the address. The paths below are relative to that base. See [Publish a release](/develop-apps/publishing) for the developer workflow.
+
+## Read the catalog
+
+| Method and path | Result |
+| --- | --- |
+| `GET /healthz` | `204` when the catalog is ready. |
+| `GET /v1/apps?limit=50&after=slug` | Object with `apps` and `next_after`. Public entries ordered by slug. Omit `after` for the first page. Limit ranges from 1 to 100. |
+| `GET /v1/apps/{slug}` | Listing and current release for a public or unlisted App. |
+| `GET /v1/apps/{slug}/releases/{version}` | Listing for that version if it is the currently available release. |
+| `GET /v1/apps/{slug}/releases/{version}/archive` | The compressed package bytes. Use `release.archive_url` from the listing. |
+| `GET /v1/apps/{slug}/releases/{version}/media/{slot}` | Catalog artwork. Slots are `icon-light`, `icon-dark`, `developer-logo-light`, and `developer-logo-dark`. |
+| `GET /v1/apps/{slug}/releases/{version}/signature` | Release proof when present. Includes `scheme`, `public_key`, and `signature`. |
+
+A listing includes App metadata, the developer profile, and a `release` object with `version`, `archive_bytes`, `sha256`, `archive_url`, and `published_at`. Current developer publications derive metadata from `app.json` and the signing profile. The Registry uses a stable channel internally. A versioned URL does not guarantee historical retention. Treat `404` as unavailable and respect `Retry-After` on rate or concurrency limits.
+
+## Download and verify an archive
+
+Supply the slug of an App that is already public or unlisted. This example uses `curl`, `jq`, and `shasum`. It prefixes the Registry's relative archive URL with the same base as the listing.
+
+```bash
+set -euo pipefail
+registry=https://registry.getpioneer.dev/apps
+app_slug=your-published-app
+listing=$(curl -fsS "$registry/v1/apps/$app_slug")
+archive_path=$(jq -er '.release.archive_url' <<<"$listing")
+digest=$(jq -er '.release.sha256' <<<"$listing")
+version=$(jq -er '.release.version' <<<"$listing")
+archive="$app_slug-$version.tar.gz"
+curl -fsS "$registry/$archive_path" -o "$archive"
+printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+```
+
+The digest verifies bytes against the listing. Install the resulting archive through [Apps](/apps/installing) and review the Gateway preview before activation.
+
+## Signed publication
+
+The two requests use the same signature and digest. PAS sends the size in a header during preflight and as the upload content length when it sends the archive.
+
+PAS reads the artifact bytes and signs the following message with Ed25519. The checksum is lowercase hexadecimal SHA-256 of the entire compressed archive. The size is the number of compressed bytes in decimal. The signing string has no final newline.
+
+```text
+pas-release-v1
+<developer-handle>
+<archive-sha256>
+<archive-bytes>
+```
+
+| Request | Headers and body |
+| --- | --- |
+| `POST /v1/developers/{developer}/publication/check` | `pas-public-key`, `pas-sha256`, `pas-signature`, and `pas-archive-size`. Checks the key, signature, size, and upload admission before streaming any archive bytes. |
+| `POST /v1/developers/{developer}/apps` | `pas-public-key`, `pas-sha256`, and `pas-signature`. The archive is sent with `Content-Type: application/octet-stream` and its byte length as `Content-Length`. |
+
+The Registry stages and validates the archive, compares the digest and size, checks developer ownership and version, and makes the admitted release available. A device key publishes for its developer. An App-scoped CI key is checked against the archive's slug. Use PAS for publication so it handles preflight, signing, upload progress, and the unknown-status case.
+
+To verify a published Ed25519 proof independently, obtain the expected signer public key through a trusted channel. Reconstruct the signing string using the developer slug and release metadata, confirm the archive digest, then verify the signature against the expected key. A key from the same response can confirm that the signature matches the data. You still need an independent reason to trust that key.
+
+## Developer management
+
+PAS obtains a developer session by registration, device pairing, or recovery. It uses that session for account-scoped reads, such as `GET /v1/developers/{developer}/apps`. Visibility changes use `PATCH /v1/developers/{developer}/apps/{app}` with an authenticated JSON body containing `visibility`. Device and CI key lifecycle operations also prove device-key ownership. Use the menus in [PAS CLI](/develop-apps/pas) for these operations.
+
+Registry checks public distribution metadata and bounded archive structure. Gateway independently evaluates the workspace installation, complete runtime and component plan, and live execution. A successful release upload is one step in the [release verification workflow](/develop-apps/packaging#verify-the-installed-release).
+
+In the `pioneer-apps-registry` source checkout, catalog routes are in `http.rs` and developer routes are in `developer_http.rs` under the Registry service. The [PAS HTTP client](https://github.com/pioneerdotai/pas/blob/v0.2.0/src/api.rs) implements the signed requests.

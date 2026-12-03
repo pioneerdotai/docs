@@ -1,101 +1,53 @@
 ---
 title: "Quick Start"
-description: "Connect a gateway, add a model provider, and start your first Pioneer thread."
+description: "Turn rough meeting notes into a follow-up in your first Pioneer conversation."
 icon: "bolt"
 ---
 
-This page assumes Pioneer is installed and the desktop app opens. It takes you through one working thread without requiring the advanced features first.
-
-<Note>
-  Start your first agent turns in **Supervised** mode so Pioneer asks before commands and file changes. After you understand the tool timeline, use **Auto-accept edits** or **Full access** only for gateways and projects you trust.
-</Note>
+Draft a meeting follow-up in Desktop using the sample notes or your own. Choose notes you're comfortable sharing with your model provider.
 
 ## Connect to a gateway
 
-When Pioneer opens, it needs a gateway.
+On the opening **Connect gateway** screen, choose **Start local gateway** to work on this computer. Give the first setup time to finish. If you've been invited to someone else's Gateway, open the invitation and follow the prompts. If you're adding another device to your existing account, use **Connect remote** with the Gateway address and a fresh [device activation code](/desktop/account-and-collaboration#activate-a-device).
 
-If you installed the desktop app for local use, start the local gateway when the app asks. The UI and gateway then run on the same computer.
-
-If you installed the gateway separately, confirm it is running:
-
-```bash
-pioneer status
-```
-
-For a remote gateway, add a new connection in the desktop app. Use the host and port of the gateway machine, then create a one-time activation code on that machine:
-
-```bash
-pioneer device create
-```
-
-Enter the activation code in the client gateway setup. Pioneer creates a device and session for this client. The code is short-lived and is not used for later requests.
-
-Give the connection a name that describes the environment, not the hardware. `Work`, `Study`, `Home`, and `Sandbox` are usually more useful than `ubuntu-4vcpu-nyc`.
-
-<Tip>
-  One desktop app can connect to many gateways. Use this to keep environments separate without installing a different client for each one.
-</Tip>
+If Pioneer says the Gateway is unreachable, check that it is running and that the address belongs to that Gateway. If the code is expired or has already been used, create a new code. [Remote connection troubleshooting](/desktop/remote-access#using-the-remote-gateway) explains what to check on each device.
 
 ## Choose a workspace
 
-Pioneer creates a default workspace automatically on first launch. You can use it for your first thread, or open the workspace selector at the top of the main thread sidebar to create another workspace first.
-
-Use workspaces when you want separate threads, provider keys, MCP servers, skills, tasks, and artifacts inside the same gateway. Use separate gateways when the execution environment itself should be different.
+Use the workspace selector above the conversation list. Choose a workspace you already have access to. If you have several, pick one where you can use a model. [Workspaces](/desktop/workspace) explains what changes when you switch.
 
 ## Add a model provider
 
-Pioneer cannot answer until the gateway has access to at least one model provider.
+When the workspace already has a usable model, go straight to the next step. Otherwise, open **Providers** using the bot icon in the Desktop bottom bar. For a service that gives you an API key, choose it under **API Providers**, paste its key into the configuration form, and choose **Save**. Keep credentials out of the conversation.
 
-Use the providers icon in the bottom bar to open **Providers**, then add whichever provider you already use. The connection flow is the same across providers: choose the provider type, enter the required credential or endpoint details, save it for the current workspace on the gateway, then select one of its models in a thread.
-
-Provider settings belong to the current workspace on the gateway, not to the desktop app. If you switch workspace or connect to another gateway later, configure providers there too.
-
-See [Providers](/providers/overview) for the full supported provider list.
+Some providers ask for a different credential, a server address, or a CLI sign-in. Follow [Connect a model provider](/providers/overview) for those choices. If you can't manage providers in a shared workspace, ask its administrator which model you can use.
 
 ## Start your first thread
 
-Create a new thread, choose the provider and model you configured, choose **Supervised** as the permission mode for the first turn, and send something deliberately simple:
+1. Choose **New thread** from the thread sidebar. If Pioneer asks who can see it, choose **Private** for this exercise.
+2. In the message box, choose **Ask** and select a provider and model. Ask is suited to answering questions and writing from the material you give it. See [Ask, Chat, and Agent](/desktop/threads#choose-ask-chat-or-agent) for what each button does.
+3. Paste these notes and send the request.
 
 ```text
-Explain what you can do in this Pioneer workspace.
+Turn these notes into a short follow-up I can copy into an email.
+Put the decisions first and list the next steps with owners.
+Ask about missing dates instead of inventing them.
+
+We agreed to keep the workshop on Friday.
+Priya will confirm the room. Dana will draft the agenda.
+We still need to decide when to send the invitations.
 ```
 
-You should see the answer appear in the thread timeline. If the model uses tools, those tool calls appear as separate events. Open them. The timeline is where you learn what the agent actually did, what it tried, and why something failed.
+Look for the draft in the conversation below your message. Send a follow-up in the same thread, such as “Make it friendlier and keep it under 90 words.” Before using the draft, check that the names, owners, and dates match your notes. If it gets something wrong, give it the correction in your next message.
 
-Once basic chat works, test a read-only tool request:
-
-```text
-List the files in this workspace root and summarize what kind of project it looks like. Do not modify any files.
-```
-
-If that behaves as expected, move slowly toward write operations. Supervised mode will ask before file changes and commands; use a temporary folder or throwaway repository first.
+If the send control is unavailable, confirm you've selected a model and that the Gateway is connected. If the reply fails, read the error in the conversation before resending. A provider can reject an expired key or a model your account can't use.
 
 ## What to add next
 
-Add capabilities as you need them rather than enabling everything at once.
-
-Use [Skills](/skills/overview) when you want reusable instructions or specialized behavior. Use [MCP servers](/mcp/overview) when Pioneer needs to talk to external tools and systems. Use [Tasks](/tasks/overview) when work should run again later or be broken into subagent-backed steps.
-
-<AccordionGroup>
-  <Accordion title="The app cannot connect to the gateway">
-    Run `pioneer status` on the gateway host. Check that the service is active, the port is reachable, and you are using the token from the same gateway.
-  </Accordion>
-  <Accordion title="The provider does not work">
-    Recheck the API key, model ID, provider endpoint, region, and network access from the gateway host.
-  </Accordion>
-  <Accordion title="A tool failed">
-    Open the tool event in the timeline. Look at the command, working directory, permissions, timeout, and stderr output.
-  </Accordion>
-  <Accordion title="A remote gateway sees the wrong files">
-    Tools run where the gateway runs. If your desktop app connects to a server, the agent sees the server filesystem, not your laptop filesystem.
-  </Accordion>
-</AccordionGroup>
+Try [attaching the meeting notes as a file](/desktop/artifacts#upload-files). When you need the assistant to take an action, switch to **Agent**, choose **Supervised** if available, and [review what it asks to do](/getting-started/permissions). For conversations you want to share, read [Collaborative threads](/desktop/account-and-collaboration#collaborative-threads).
 
 ## Further reading
 
-- [Gateway Architecture](/architecture/gateway) explains why provider calls and tools run on the gateway host.
-- [Permission Modes](/getting-started/permissions) explains which mode to use for supervised, edit-friendly, or full-access turns.
-- [Permission System](/architecture/permissions) explains Supervised, Auto-accept edits, Full access, sandbox/resource policy, and approval prompts.
-- [Providers Architecture](/architecture/providers) explains how provider adapters turn Pioneer messages into model API calls.
-- [Tools Architecture](/architecture/tools) explains shell, web, dynamic, and artifact-facing tools.
-- [Agent Loop](/architecture/agent-loop) explains what happens after you send a turn.
+- [Conversation modes, history, and activity](/desktop/threads)
+- [Keep working from your phone](/mobile/overview)
+- [Browse what you can do next](/getting-started/highlights)

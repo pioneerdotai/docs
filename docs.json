@@ -14,63 +14,100 @@
         "tab": "User Guide",
         "groups": [
           {
-            "group": "Getting Started",
+            "group": "Start Here",
             "pages": [
               "index",
-              "getting-started/highlights",
               "getting-started/installation",
               "getting-started/quickstart",
-              "getting-started/permissions",
+              "getting-started/highlights",
               "getting-started/concepts"
             ]
           },
           {
-            "group": "Desktop App",
+            "group": "Everyday Work",
             "pages": [
               "desktop/overview",
-              "desktop/account-and-collaboration",
               "desktop/workspace",
-              "desktop/remote-access",
               "desktop/threads",
+              "desktop/artifacts",
               "desktop/file-viewer",
-              "desktop/memory",
-              "desktop/agents-md",
-              "desktop/artifacts"
+              "desktop/tools",
+              "getting-started/permissions"
             ]
           },
           {
-            "group": "Mobile App",
-            "pages": ["mobile/overview"]
+            "group": "People and Devices",
+            "pages": [
+              "desktop/account-and-collaboration",
+              "desktop/voice-and-calls",
+              "desktop/remote-access",
+              "mobile/overview",
+              "mobile/working"
+            ]
           },
           {
             "group": "Providers",
-            "pages": ["providers/overview", "providers/others"]
+            "pages": [
+              "providers/overview",
+              "providers/others"
+            ]
+          },
+          {
+            "group": "Apps",
+            "pages": [
+              "apps/overview",
+              "apps/installing",
+              "apps/using",
+              "apps/managing"
+            ]
+          },
+          {
+            "group": "Plugins",
+            "pages": [
+              "plugins/overview"
+            ]
           },
           {
             "group": "Skills",
             "pages": [
               "skills/overview",
-              "skills/creating",
               "skills/installing",
               "skills/managing",
-              "skills/security"
+              "skills/security",
+              "skills/creating"
             ]
           },
           {
             "group": "MCP Servers",
-            "pages": ["mcp/overview", "mcp/connecting", "mcp/catalog"]
+            "pages": [
+              "mcp/overview",
+              "mcp/connecting",
+              "mcp/catalog"
+            ]
           },
           {
-            "group": "Tasks & Automation",
-            "pages": ["tasks/overview", "tasks/scheduling", "tasks/automation"]
+            "group": "Tasks and Automation",
+            "pages": [
+              "tasks/overview",
+              "tasks/scheduling",
+              "tasks/automation"
+            ]
           },
           {
-            "group": "Configuration",
-            "pages": ["configuration/overview", "configuration/reference"]
+            "group": "Memory and Instructions",
+            "pages": [
+              "desktop/memory",
+              "desktop/agents-md"
+            ]
           },
           {
-            "group": "CLI",
-            "pages": ["cli/overview", "cli/commands"]
+            "group": "Gateway Operator Reference",
+            "pages": [
+              "configuration/overview",
+              "configuration/reference",
+              "cli/overview",
+              "cli/commands"
+            ]
           }
         ]
       },
@@ -78,46 +115,124 @@
         "tab": "Architecture",
         "groups": [
           {
-            "group": "Overview",
-            "pages": ["architecture/overview", "architecture/crates"]
+            "group": "Start here",
+            "pages": [
+              "architecture/overview",
+              "architecture/crates",
+              "contributing"
+            ]
           },
           {
-            "group": "Core Systems",
+            "group": "Gateway and clients",
             "pages": [
               "architecture/gateway",
+              "architecture/protocol",
               "architecture/identity-and-authorization",
+              "architecture/persistence",
               "architecture/clients",
+              "architecture/thread-directory"
+            ]
+          },
+          {
+            "group": "Turn execution",
+            "pages": [
               "architecture/agent-loop",
               "architecture/cli-runtime",
-              "architecture/hooks",
-              "architecture/protocol",
+              "architecture/providers",
               "architecture/permissions",
-              "architecture/tools"
+              "architecture/tools",
+              "architecture/hooks",
+              "architecture/prompt",
+              "architecture/agents-md",
+              "architecture/thread-episodic-context",
+              "architecture/memory"
             ]
           },
           {
-            "group": "Subsystems",
+            "group": "Tasks and collaboration",
             "pages": [
-              "architecture/agent-domain",
-              "architecture/providers",
-              "architecture/skills",
               "architecture/tasks",
+              "architecture/agent-domain",
+              "architecture/calls"
+            ]
+          },
+          {
+            "group": "Apps",
+            "pages": [
+              "architecture/packages",
+              "architecture/apps/distribution",
+              "architecture/apps/installation",
+              "architecture/apps/runtime",
+              "architecture/apps/views",
+              "architecture/apps/capabilities"
+            ]
+          },
+          {
+            "group": "Plugins, Skills and MCP",
+            "pages": [
+              "architecture/plugins",
+              "architecture/skills",
+              "architecture/mcp"
+            ]
+          },
+          {
+            "group": "Storage and operations",
+            "pages": [
               "architecture/artifacts",
-              "architecture/mcp",
-              "architecture/memory",
-              "architecture/thread-episodic-context",
-              "architecture/persistence",
               "architecture/patch-history",
-              "architecture/observability",
               "architecture/secrets",
               "architecture/remote-access",
-              "architecture/prompt",
-              "architecture/agents-md"
+              "architecture/observability"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Apps",
+        "groups": [
+          {
+            "group": "Start a project",
+            "pages": [
+              "apps/developing",
+              "develop-apps/first-app",
+              "develop-apps/first-app-python",
+              "develop-apps/first-app-typescript",
+              "develop-apps/local-development",
+              "develop-apps/other-runtimes",
+              "develop-apps/examples"
             ]
           },
           {
-            "group": "Contributing",
-            "pages": ["contributing"]
+            "group": "Build features",
+            "pages": [
+              "develop-apps/http-and-websocket",
+              "develop-apps/storage",
+              "develop-apps/agent-tools",
+              "develop-apps/rendering",
+              "develop-apps/host-pty"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "develop-apps/manifest",
+              "develop-apps/sdk",
+              "develop-apps/client-sdk",
+              "develop-apps/server-sdk",
+              "develop-apps/host-api"
+            ]
+          },
+          {
+            "group": "Test and release",
+            "pages": [
+              "develop-apps/testing",
+              "develop-apps/packaging",
+              "develop-apps/pas",
+              "develop-apps/publishing",
+              "develop-apps/publishing-ci",
+              "develop-apps/registry",
+              "develop-apps/troubleshooting"
+            ]
           }
         ]
       },
@@ -139,6 +254,15 @@
             ]
           },
           {
+            "group": "Apps",
+            "pages": [
+              "protocol/apps/lifecycle",
+              "protocol/apps/views",
+              "protocol/apps/dev",
+              "protocol/apps/host"
+            ]
+          },
+          {
             "group": "Features",
             "pages": [
               "protocol/agent-domain",
@@ -147,6 +271,9 @@
               "protocol/artifacts",
               "protocol/providers",
               "protocol/voice",
+              "protocol/calls",
+              "protocol/packages",
+              "protocol/execution",
               "protocol/cli-runtime",
               "protocol/settings",
               "protocol/skills",
@@ -158,6 +285,12 @@
       }
     ]
   },
+  "redirects": [
+    { "source": "/desktop/apps-and-plugins", "destination": "/apps/overview" },
+    { "source": "/apps/plugins", "destination": "/plugins/overview" },
+    { "source": "/downloads/counter-workshop.zip", "destination": "/develop-apps/examples" },
+    { "source": "/downloads/todo.zip", "destination": "/develop-apps/examples" }
+  ],
   "logo": {
     "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"
@@ -165,17 +298,12 @@
   "navbar": {
     "links": [
       {
-        "label": "GitHub",
-        "href": "https://github.com/pioneerdotai/pioneer"
+        "label": "Download Pioneer",
+        "href": "https://getpioneer.dev/download"
       }
     ]
   },
   "contextual": {
     "options": ["copy", "view", "claude", "cursor"]
-  },
-  "footer": {
-    "socials": {
-      "github": "https://github.com/pioneerdotai/pioneer"
-    }
   }
 }

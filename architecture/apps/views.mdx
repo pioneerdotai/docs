@@ -1,0 +1,49 @@
+---
+title: "App views"
+description: "Follow view admission, session leases, HTTP and WebSocket routing, and the native browser bridge."
+---
+
+When an installed App includes a UI, the native client asks Gateway for an authorized view. The browser renders App content while Gateway keeps workspace identity, grants, and backend credentials scoped to the open installation.
+
+## Open an installed view
+
+```mermaid
+sequenceDiagram
+    participant C as Native client
+    participant G as Gateway
+    participant B as App browser view
+    participant A as App backend
+    C->>G: apps/open_view with workspace and App
+    G->>A: Start or reuse execution and check readiness
+    G-->>C: Leased relative URL and execution ID
+    C->>B: Load sandboxed view
+    B->>G: Request under the view grant
+    G->>A: Forward path, execution credential and viewer ID
+    A-->>G: App page or API response
+    G-->>B: Scoped response
+    C->>G: Renew or close the lease
+```
+
+Gateway checks the package and workspace at open and binds the grant to the App, workspace, Gateway session, principal, and live execution. Client core uses an opening ticket to retry while the App starts. Desktop and Mobile use shared client view plans and render the installed App in a sandboxed iframe. The shell renews the lease while the view is open and closes it on teardown.
+
+App requests go to `/storage/app-views/<grant>/`. Gateway checks the grant, request origin and live execution, then strips the grant prefix before forwarding. It adds a relative base path, an execution credential, and the verified viewer ID. Browser cookies and Gateway login credentials do not cross the proxy. The same grant can admit authenticated WebSocket upgrades to the App. View URLs are bearer secrets. Keep them out of messages, logs, and diagnostics.
+
+## Direct Dev App views
+
+Desktop loads the project page and assets from the registered HTTP loopback origin. Native code holds the lease and injects its scoped view root into the approved dev page so SDK requests still pass through Gateway. The dev proxy requires direct loopback access from the exact registered origin. Gateway substitutes the development server and its credential for the managed sandbox. The Dev App's local process remains owned by the developer.
+
+Gateway watches the manifest's source selection and reconciles changes to the underlying Dev App installation. It can revoke views when the source or ownership changes. See [Local development](/develop-apps/local-development) for the developer commands.
+
+## Native bridge and reserved routes
+
+The Desktop view bridge tells the browser the current theme and language. It can acknowledge placement changes and attach an installed App and optional data to a thread draft. Placement and the requested thread determine whether Desktop uses the main composer or a floating chat. The native shell validates the source view and scopes the action to the current workspace. Close requests release the presentation. Mobile uses its own native view controls and the installed view plan. The SDK's Desktop bridge features depend on the client supporting each message.
+
+### Follow an attachment across the native bridge
+
+`crates/desktop-apps/src/lib.rs` validates the request against the live view ticket and emits an `AppThreadRequest`. In `crates/desktop/src/desktop_shell.rs`, `open_thread_from_app` routes a docked right or bottom view on Threads to the main composer when the App omits a thread ID. Other placements and requests with an explicit thread go through `floating_chat.rs`. Desktop checks workspace and authorization again before changing a draft.
+
+`crates/client/src/composer/app_context.rs` owns the attachment's send state. The send reserves the context for one operation. Acceptance clears the attachment for that send, while uncertain delivery leaves it reserved until reconciliation. The attachment is user input recorded with the message. An executable turn can also include the App as a turn capability. Review these paths and their tests together if changing view routing or send acknowledgement. [Client SDK](/develop-apps/client-sdk#bring-the-current-screen-into-a-thread)
+
+Gateway serves profile resolution and avatars under the view root. It derives the viewing workspace and principal from the grant and returns only accessible profiles. The backend receives viewer identity on App routes, then uses its own application data rules.
+
+The backend-only [Host API](/protocol/apps/host) has a separate credential and lifetime. It gives the execution access to rendering and host PTYs. [App view protocol](/protocol/apps/views) describes the HTTP routes, lease messages, and browser bridge.

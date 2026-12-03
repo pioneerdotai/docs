@@ -1,52 +1,28 @@
 ---
-title: "Skill Security"
-description: "Understand trust, policy, dependencies, and safe skill testing."
+title: "Review What a Skill Can Do"
+description: "Check a skill's source, dependencies, and tool access before using it."
 icon: "shield"
 ---
 
-Treat a skill like software you install into the gateway.
-
-This does not mean every skill is dangerous. It means you should inspect a skill, test it in a small environment, and use it for important work only after that test.
-
-<Warning>
-  Skill tools are subject to the turn permission mode and turn sandbox/resource policy. Pioneer can ask before sensitive actions, constrain filesystem and network access, and record audit events for tool decisions.
-</Warning>
-
 ## What a skill can change
 
-A skill can influence how agents behave. If it exposes tools, those tools may be able to read files, write files, run commands, make network requests, or access environment variables available to the gateway process.
-
-This is why workspace, permission mode, and gateway separation matter. Test unfamiliar skills in a sandbox workspace with **Supervised** turns, and use a separate gateway when the skill should not share the same machine, files, or credentials. Do not install random archives directly into your main work workspace.
+A skill can affect how an agent responds. A skill with tools may also read or write files, run programs, or contact services, if permitted. Those actions run where the Gateway runs.
 
 ## What to trust
 
-Prefer skills from your own team, reviewed internal repositories, or sources you can inspect and reproduce. Be more careful with packages that hide their source, ask for secrets in prompts, download code at runtime, request broad shell access, or touch sensitive directories.
-
-If a skill depends on external commands, review those commands too. A small skill can still be risky if it invokes a broad or untrusted dependency.
+Check the publisher, the instructions, and any extra tools or files the package installs. A trusted instruction file can still depend on a program you have not reviewed. Check its dependencies in **Skills**, especially when they need access to files or accounts.
 
 ## A safe review flow
 
-Install the skill in a sandbox workspace or a dedicated gateway. Read the validation output. Ask Pioneer to summarize the skill without running its tools:
+Open the skill details and read **Validation**, **Dependencies**, **Security**, and **Trust gates** when present. Check what it needs to access and what could change. If a finding is unclear, check with the publisher or workspace administrator before using it.
 
-```text
-Inspect this skill and explain what it adds. Do not run any skill tools.
-```
-
-Then ask what tools it exposes:
-
-```text
-Show me which tools this skill exposes and what each one can access. Do not execute them.
-```
-
-Then run a harmless test prompt. If the behavior is predictable, move the skill to a more important gateway.
+Start with sample data and use a [Supervised](/getting-started/permissions) Agent turn if available. Ask Pioneer to explain the expected action, then review the actual tool request before approving it. When a test needs a different host or separate credentials, use a separate Gateway.
 
 ## Policy
 
-Keep skills in the workspace where they belong. A work-approved skill should live in the work workspace. A risky experimental skill should be tested in a sandbox workspace or dedicated gateway, not in every workspace you use from the desktop app.
+A workspace can have rules that limit what an installed skill can do. With **Implicit** enabled, Pioneer can consider the skill automatically. Turn and workspace rules still limit what it can do. If a skill is blocked, read its diagnostics before changing access.
 
 ## Further reading
 
-- [Skills Architecture](/architecture/skills) explains trust levels, dependency checks, and runtime tool exposure.
-- [Permission System](/architecture/permissions) explains permission modes, sandbox/resource policy, approval prompts, and audit events.
-- [Tools Architecture](/architecture/tools) explains tool execution, resource policy, and sandboxing.
-- [Gateway Architecture](/architecture/gateway) explains why gateway choice controls the host environment.
+- [Inspect an installed skill](/skills/managing)
+- [Understand approval prompts](/getting-started/permissions#what-a-prompt-looks-like)

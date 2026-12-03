@@ -1,0 +1,45 @@
+---
+title: "App storage"
+description: "Choose an installation or user data model and keep it consistent across requests, restarts, and updates."
+---
+
+Write persistent data under the directory returned by `app.appData`, or read the absolute path from `APP_DATA` in a backend without the SDK. It belongs to one App installation in one workspace. A Dev App can use the project directory for convenience. All open views and the App's agent tools can reach that backend. Your App decides which records they share.
+
+## Pick the scope for each record
+
+| Record | Scope and key |
+| --- | --- |
+| Shared workspace record | Store once per installation. Every admitted viewer sees the same record only if the App grants that access. |
+| Personal Todo lists or preferences | Key by the authenticated user ID. Todo stores one JSON file per user, keyed by a hash of the authenticated ID. |
+| Agent-created records | Keep the actor and initiating user separately when the action has both. Apply the same document access rules as the view. |
+| Per-view UI state | Keep transient state in the browser or project it from a persisted document. Keep state that must survive a view close in your backend. |
+
+```ts
+import { join } from 'node:path';
+
+const { user } = app.authenticateRequest(nodeRequestHeaders(req));
+const preferences = join(app.appData, 'users', user.id, 'preferences.json');
+```
+
+Create parent directories under `app.appData`. Use authenticated IDs or app-generated keys in paths. For user-supplied filenames, keep the display name as metadata and store the bytes under an internal key.
+
+## Handle concurrent writes
+
+The [Node versions](/develop-apps/first-app) perform each read-modify-write synchronously. The [Python version](/develop-apps/first-app-python) holds its state lock while committing. Both write to a temporary file in the same directory and rename it into place. The example caps each list at 100 tasks and uses one writer process for the JSON file. For multiple processes, compound changes, crash-durable commits, or larger documents, use storage with transactions and appropriate locking.
+
+A browser and an agent can edit the same record. Put validation and mutations in a shared backend service, return a version with reads, and require the expected version with a write when overwrites would lose data. On a conflict, reload the current version and apply a new edit. Give retryable write operations an idempotency key if a client may lose the response after commit.
+
+## Plan for updates and restarts
+
+1. Keep generated files, caches, and the live database out of your release. Package migrations alongside the backend.
+2. Run migrations against the data directory during startup. Hold the readiness response until the migration commits.
+3. Keep the old format readable long enough to retry or recover from a failed migration, or provide an explicit export and import path.
+4. Verify a new archive by updating a test installation with existing data. Open the view, run the agent tool, and check the same record after a backend restart.
+
+Stopping or idle-unloading an installed backend releases its live execution. It does not erase the data directory. Removing an App offers a purge option. An ordinary release update keeps the installation's data path. See [App runtime](/architecture/apps/runtime) and [Manage Apps](/apps/managing).
+
+## Know which filesystem the process sees
+
+Inside the App sandbox, `/app` and the optional `/payload` mount are read-only. The App can write its data to `/data`. An App-owned native stdio MCP process sees the real host directory in its `APP_DATA` environment variable. If both processes write that directory, coordinate them using the same store and transaction rules. The sandbox limits growth through its data mount. Native writers can grow the host directory directly.
+
+The Dev App fallback uses `.pioneer-data` in the project directory. To give two dev processes separate state, set `APP_DATA` to different absolute paths. Move real user data into a development environment only through an authorized export with the relevant access controls.

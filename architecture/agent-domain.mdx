@@ -3,13 +3,11 @@ title: "Agent domain and delegation"
 description: "How Pioneer models agent identities, executions, authored work, and bounded delegation between agent contexts."
 ---
 
-Pioneer treats an agent as a durable participant in the work graph, not as a string attached to a message. A task run has an execution identity, an action history, and an authorization context. This lets clients explain who performed work and lets the gateway constrain what one agent may ask another agent to do.
+Pioneer records who performed each task run, what they did, and under whose authority. Clients use the execution identity and action history to show who did the work. The Gateway uses the authorization context to limit what an agent can delegate.
 
 The public contracts live in `crates/protocol/src/agent_authorship.rs`, `agent_action.rs`, `agent_route.rs`, and the task actor types. Persistence and admission are implemented in `crates/gateway/src/authorization`, `crates/gateway/src/message`, and the agent-domain repositories.
 
 ## Identity, execution, and actor
-
-These concepts are intentionally separate:
 
 | Concept | Meaning |
 | --- | --- |
@@ -37,7 +35,7 @@ principal or system
 
 A task run may create a child thread and several turns. Each turn can contain work items and can create more task runs. The gateway records the actor and execution lineage on the durable rows and projects that lineage into timeline and task responses.
 
-This is different from a task tree. The task tree describes parent and child task lifecycle. The agent work graph describes who authored or performed each operation. A task can be owned by a user thread while its execution is attributed to an agent identity.
+The task tree tracks parent and child task lifecycles. The work graph records who authored or performed each operation. A task can be owned by a user thread while its execution is attributed to an agent identity.
 
 ## Authored presentation
 
@@ -50,7 +48,7 @@ Timeline rows use the presentation snapshot captured at authorship time. The sna
 - avatar revision;
 - role presentation.
 
-Clients should render the snapshot attached to the row. They should not look up the current agent profile and replace historical authors. This preserves an accurate record when an agent is renamed, retired, or assigned a new avatar.
+Render each row with its saved snapshot. A lookup against the current profile can show the wrong author details after a rename, retirement, or avatar change.
 
 ## Delegation routes
 
@@ -71,7 +69,9 @@ Route creation validates the source and destination workspace and gateway, actio
 
 ## Admission and revalidation
 
-The gateway checks an agent action at the point where it can create an effect. This matters for delayed tasks and detached work because the principal, workspace membership, thread visibility, or permission cap may have changed since the route was created.
+Trace a new route from `crates/gateway/src/message/agent_route_handlers.rs` to `crates/gateway/src/authorization`. For a delegated call, follow the consumer in `crates/gateway/src/message/agent_action_tools.rs`. Changing the client-visible author, the admitted actor and the target route affects three different records.
+
+The gateway checks authorization immediately before an agent action can take effect. For delayed tasks and detached work, the principal, workspace membership, thread visibility, or permission cap may have changed since the route was created.
 
 Admission combines:
 
@@ -82,7 +82,7 @@ Admission combines:
 5. the current policy generation and execution limits;
 6. the task, turn, artifact, and delivery contract.
 
-The result is a typed rejection or an admitted action. It is not a client hint. Clients may use capability snapshots to hide controls, but the gateway remains authoritative.
+The Gateway admits the action or returns a typed rejection. Clients can use capability snapshots to hide unavailable controls.
 
 ## Failure and lifecycle rules
 

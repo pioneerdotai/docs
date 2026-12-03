@@ -5,7 +5,7 @@ description: "JSON-RPC methods for device activation, sessions, invitations, mem
 
 Pioneer authenticates client installations through device activation and session credentials. The gateway then evaluates the current principal, workspace membership, thread visibility, and capability projection for every normal method.
 
-The public credential flow is not a shared superuser token. Access credentials are short lived, refresh credentials are rotated, and session state can be revoked independently. See [Identity, authentication, and authorization](/architecture/identity-and-authorization) for the implementation model.
+Access credentials expire quickly. The Gateway rotates refresh credentials and can revoke each session independently. See [Identity, authentication, and authorization](/architecture/identity-and-authorization) for the implementation model.
 
 ## Method groups
 
@@ -18,6 +18,7 @@ The public credential flow is not a shared superuser token. Access credentials a
 | `auth/session/revoke` | `AuthSessionRevokeParams` | `AuthSessionRevokeResponse` | Revoke one session, with an optional expected status. |
 | `auth/logout` | `AuthLogoutParams` | `AuthLogoutResponse` | Revoke the current session. |
 | `auth/device/create` | `AuthDeviceCreateParams` | `AuthDeviceCreateResponse` | Create a pending device session and one-time activation code. |
+| `auth/access_renew` | `AuthAccessRenewParams` | `AuthAccessRenewResponse` | Renew the existing authenticated connection. |
 | `auth/refresh` | `AuthRefreshParams` | `AuthRefreshGrant` | Exchange a refresh credential for rotated access and refresh credentials. Restricted transport. |
 | `auth/device/activate` | `AuthDeviceActivateParams` | `AuthSessionGrant` | Activate a client installation with a pending device code. Restricted transport. |
 | `invite/create` | `InvitationCreateParams` | `InvitationCreateResponse` | Create a gateway-bound invitation with role and workspace grants. |
@@ -107,7 +108,11 @@ Invitations expire after seven days by default and grant between one and 64 work
 
 Member directory pages default to 50 rows and allow up to 100. Member lifecycle methods accept a principal id and use expected status where the operation needs compare-and-set behavior.
 
-Suspending a member revokes its active sessions and publishes access and member changes. Removing a member also removes workspace access, invalidates related invitations, and changes private-thread access. Clients should handle these events by clearing stale projections rather than keeping a locally editable member row.
+Suspending a member revokes its active sessions and publishes access and member changes. Removing a member also removes workspace access, invalidates related invitations, and changes private-thread access. On these events, clients should clear stale projections, including any locally editable row for the member.
+
+## Renewing an active connection
+
+After refreshing and persisting the new access credential, use `auth/access_renew` on the existing authenticated WebSocket with `access_token` and `refresh_generation`. The server validates the replacement credential against the current connection admission. This transport control RPC returns `AuthAccessRenewResponse` and issues no refresh credential. Use the restricted `auth/refresh` exchange for credential rotation.
 
 ## Notifications
 

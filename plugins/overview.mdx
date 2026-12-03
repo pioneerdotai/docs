@@ -1,0 +1,27 @@
+---
+title: "Agent Plugins"
+description: "Install a bundle of agent skills and tools and choose when to use it."
+icon: "puzzle-piece"
+---
+
+An Agent Plugin brings related [skills](/skills/overview) and [MCP connections](/mcp/overview) into one installation. For example, a team could package its meeting-summary instructions with the tool for reading a shared project list. A Plugin adds capabilities to the assistant. For an interactive screen inside Pioneer, see [Apps](/apps/overview).
+
+## Install a Plugin
+
+Select the destination workspace. If you can manage capabilities, open **Plugins** in the Desktop bottom bar or **Settings > Plugins** on Mobile. On Desktop select a prepared Plugin folder or a `.tar.gz` or `.tgz` from the publisher. On Mobile use **Add plugin archive…** and choose a `.tar.gz` or `.tgz` file up to 256 MiB. The Gateway requires gzip-compressed tar archives for both Plugins and Apps, even if the Mobile picker lists `.zip` files. Read the preview and confirm the installation.
+
+In the details, check which components are ready. If a service says it needs authorization, start sign-in from that component. A component can be installed but still need access to its service before it works.
+
+## Select capabilities for a turn
+
+Open an **Agent** composer, choose **Add plugins**, and select an eligible Plugin or component. Name the work you want it to do. For a first check, ask it to read a known item and show what it found. If Pioneer reports a stale selection, remove it and select the current Plugin again. Check the workspace, model, and component status if it is missing.
+
+## Replace a packaged skill on Mobile
+
+If you can manage capabilities in the workspace, open **Settings > Plugins**, choose the installed Plugin, and open the skill component you want to replace. For an editable skill, tap **Replace skill from archive…**, confirm with **Choose skill archive…**, and select the skill’s `.tar.gz` or `.tgz` file. Check the component after the upload finishes.
+
+This saves your chosen source for that one skill. Future Plugin updates preserve that choice. To update the whole Plugin, use its package update action. To add a standalone skill, use [Skills in Desktop](/skills/installing).
+
+## Manage a Plugin
+
+Use the details to inspect the installed version, see policy and sign-in state, and enable or disable available components. Preview an update before applying it. If the package operation was interrupted, refresh to see whether it offers repair. If you remove the Plugin, read the data option before choosing whether to keep or purge stored data.

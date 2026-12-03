@@ -1,37 +1,38 @@
 ---
-title: "Supported Providers"
-description: "Supported cloud, local, and OpenAI-compatible model API providers."
+title: "Provider Types and Setup"
+description: "Connect a cloud API, a local model server, or a CLI provider."
 icon: "ellipsis"
 ---
 
-This page lists the supported provider integrations in more detail. Use the connection flow in [Providers Overview](/providers/overview), unless the provider requires extra environment or endpoint settings.
+Start from the provider screen for [the right workspace](/providers/overview#general-connection-flow). The connection details depend on how the model is supplied.
 
 ## Direct cloud providers
 
-Pioneer supports direct integrations for Anthropic, OpenAI, Google Gemini, OpenRouter, Azure OpenAI, AWS Bedrock, Copilot, GLM/Zhipu, and Telnyx.
+For OpenAI, Anthropic, Google Gemini, OpenRouter, Vercel AI Gateway, Telnyx, and similar API services, use credentials issued for API access. Select the corresponding entry in **API Providers**. Use the provider's default address unless your provider or administrator supplies a custom one.
+
+For an organization-managed setup, ask for the exact provider entry and endpoint to use. Azure needs the endpoint and deployed model for your Azure resource. For Amazon Bedrock, use the authentication and region your AWS administrator configured. A generic model API key cannot substitute for AWS signing credentials. For GLM and Z.AI, select the entry that matches your region and whether you use the general or Coding Plan API.
 
 ## Local runtimes
 
-Pioneer has first-class support for Ollama.
+Start Ollama or another supported model server where the **Gateway** can reach it. Install a model in that server first, then choose the entry and enter its base address where needed. Choose the model in a Pioneer thread and send a short test. On a remote Gateway, a localhost address points back to the Gateway host.
 
-For local runtimes, local means local to the gateway. If the desktop or mobile app connects to a remote gateway, install the runtime or make it reachable on that remote host.
-
-Pioneer also supports local OpenAI-compatible servers through compatibility adapters: LM Studio, llama.cpp, SGLang, vLLM, Osaurus, and LiteLLM.
+For LM Studio, llama.cpp, SGLang, vLLM, Osaurus, or another compatible server, use its OpenAI-compatible address and the model name reported by that server. Follow the form for any required key. The server needs to stay running for Pioneer to use it.
 
 ## CLI agent runtimes
 
-CLI-backed agent runtimes are configured separately from ordinary API providers. The committed runtime adapters are Codex CLI and Claude Code.
+Use **CLI Providers** for Codex CLI, Claude Code, or OpenCode. These are separate programs installed on the Gateway host. If you have permission to manage them, open the matching entry and check its readiness. For another instance, use **Add CLI Provider** and select the program and installation details offered by your Gateway.
 
-CLI runtimes depend on the CLI tool being installed and authenticated on the gateway host. See [CLI Runtime API](/protocol/cli-runtime) for implementation details.
+- **Missing binary** means the program must be installed or its binary path corrected on the Gateway host.
+- **Needs login** means you should use **Log in** where supported and complete the provider's sign-in. Then choose **Refresh status**.
+- **Ready** means you can try the source in a thread. Model choices, overrides, and supported capabilities vary by CLI.
+- If the account or status is unexpected, inspect the instance details. **Edit CLI Provider** changes the existing instance. **Duplicate CLI Provider** creates a separate entry you can name and configure. Use it, for example, when your administrator keeps work and personal accounts in different runtime homes. Use **Disable CLI Provider** to make an instance unavailable for new selections. When asking for help, review the diagnostics before sharing them.
+
+For a CLI instance that needs a proxy, expand its details in **CLI Providers**, enter or replace **Proxy URL**, and press Enter. To remove a saved proxy, clear the field and press Enter. Refresh the instance status and test a request. For an API provider, use its [workspace provider form](/providers/overview#connect-through-a-proxy).
 
 ## OpenAI-compatible providers
 
-Many hosted providers expose OpenAI-compatible APIs. Pioneer can work with providers such as Groq, Mistral, xAI, DeepSeek, Together, Fireworks, Novita, Perplexity, Cohere, Venice, Cerebras, SambaNova, Hyperbolic, DeepInfra, Hugging Face, AI21, Reka, Baseten, Nscale, Anyscale, Nebius, Friendli, Lepton, SiliconFlow, AIHubMix, Astrai, StepFun, Baichuan, Yi, Hunyuan, OVHcloud, NVIDIA NIM, Synthetic, Doubao, and Qianfan.
-
-For these providers, the usual requirements are a provider entry in Pioneer, an API key or token, a base URL when needed, and an exact model ID.
+Choose the provider name if Pioneer lists it, for example DeepSeek, Groq, Mistral, xAI, or Together. Use the compatible endpoint and key for that product. For an unlisted service, use the custom compatible entry where available. If model discovery fails, use the exact model ID if the picker offers manual entry. A listed adapter can still be unavailable if its public service has retired, as with Yi's public API and Hyperbolic's serverless inference API.
 
 ## Further reading
 
-- [Providers Architecture](/architecture/providers) explains how direct and OpenAI-compatible provider integrations are implemented.
-- [CLI Runtime Architecture](/architecture/cli-runtime) explains why CLI-backed runtimes are separate from ordinary API providers.
-- [CLI Runtime API](/protocol/cli-runtime) documents the method and notification contract.
+[Select a model and test your connection](/providers/overview).

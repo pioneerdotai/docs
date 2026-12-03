@@ -1,80 +1,41 @@
 ---
-title: "AGENTS.md"
-description: "Create and edit persistent agent instructions in the thread tree."
+title: "Save Instructions for a Folder"
+sidebarTitle: "Saved instructions"
+description: "Use AGENTS.md to give threads in a folder a standing set of instructions."
 icon: "file-lines"
 ---
 
-`AGENTS.md` is a persistent instruction file for a scope in the thread tree. Use it for rules that should apply to new turns in a workspace area, such as project conventions, preferred tools, review rules, naming conventions, safety constraints, or recurring context.
-
-Unlike an uploaded attachment, `AGENTS.md` is not a file you attach to one message. It is stored by the gateway as thread-tree metadata and applied automatically when Pioneer builds prompt context for a thread.
+If you keep asking for the same report format or review checklist, save it in **AGENTS.md**, the instructions file for a workspace or folder. When a relevant AI request runs, Pioneer can include the saved instructions automatically.
 
 ## Where it lives
 
-There can be one `AGENTS.md` at the thread tree root and one `AGENTS.md` in each folder.
-
-To create or edit the root file, right-click an empty area of the thread sidebar and choose **Create AGENTS.md** or **Edit AGENTS.md**.
-
-To create or edit a folder file, right-click the folder and choose **Create AGENTS.md** or **Edit AGENTS.md**.
-
-When a file exists or is open, Pioneer shows it as an `AGENTS.md` row in the sidebar tree. Click that row to open the editor in the main area, next to the sidebar, like a normal IDE file.
+On Desktop, right-click an empty area of the thread tree for workspace-wide instructions, or right-click a folder for instructions in that folder. Choose **Create AGENTS.md** or **Edit AGENTS.md**. You can also open an existing **AGENTS.md** row in the tree. On Mobile, open the **AGENTS.md** row if it appears at the workspace root or inside a folder. To create a missing instructions file, use Desktop.
 
 ## Inheritance
 
-Threads use the nearest active `AGENTS.md` in their folder ancestry.
+Pioneer uses the nearest active instructions file above the thread. If the folder has an active file, its instructions apply. Otherwise, Pioneer looks up the tree for the nearest active file, including the one at the workspace root. Check which file applies when you move a conversation.
 
-For example:
-
-```text
-Thread root
-  AGENTS.md                    applies everywhere by default
-  Home
-    Weekly groceries           inherits root AGENTS.md
-    AGENTS.md                  overrides root for Home
-    Meal planning
-      Dinner ideas             inherits Home AGENTS.md
-```
-
-If a folder does not have its own active file, Pioneer keeps walking up to the parent folder and then to the root. You do not need to create an empty file in a folder just to inherit the root file.
+For example, set report conventions at the workspace root. Put a different set of instructions in a fundraising folder if its reports follow a separate format. Include any root rules that should also apply there.
 
 ## Drafts and empty files
 
-Only non-empty saved files are active. An empty saved `AGENTS.md` is a draft.
-
-A draft can appear in the sidebar and can be edited or deleted, but it is not injected into the prompt. If a folder only has a draft, threads in that folder still inherit the nearest active parent file.
-
-To remove a file, right-click the `AGENTS.md` row or the owning folder and choose **Delete AGENTS.md**.
+An empty saved file is a draft. The nearest active parent can still apply. To remove a folder's explicit instructions, use its remove action. Check what it will inherit before removing the override.
 
 ## Editing
 
-The editor autosaves as you type. The status in the editor header shows whether the buffer is clean, dirty, saving, saved, or in conflict.
+On Desktop, the editor autosaves. Wait for the saved status before starting a turn that needs the new instructions. If Pioneer reports that another device changed the file, review that version before choosing to reload or overwrite.
 
-If another client changes the same file while you are editing, Pioneer detects the version conflict. You can reload the remote version or overwrite it with your local buffer.
+On Mobile, the editor also autosaves. Watch the status change through **Unsaved changes** and **Saving...** to **Saved**. Closing the editor also attempts to save outstanding changes. If saving fails, keep a copy of your text, reconnect, and check the status before leaving. If you see **Remote changes detected**, compare the local and remote previews. Choose **Reload remote** to take the version from the Gateway or **Overwrite remote** to keep your version.
 
 ## What to put in AGENTS.md
 
-Write instructions that should remain stable for the folder scope:
-
-```md
-# Home instructions
-
-- Prefer practical options over long research summaries.
-- Ask before making plans that affect other family members.
-- Keep shopping lists grouped by store section.
-- When suggesting meals, account for weeknight prep time.
-```
-
-Good `AGENTS.md` files are specific and operational. Avoid long background essays. Put one-off rules in the message instead.
-
-<Tip>
-  Explicit instructions in your current message override `AGENTS.md`. Use the file for defaults, and use the prompt for one-off exceptions.
-</Tip>
+Write rules the next request can apply without extra explanation. For a meeting folder, you might write “List each action with its owner and deadline. Mark missing dates as unknown. Leave sending emails to me.” Give a one-off instruction directly in your message when only that request needs it.
 
 ## Remote gateways
 
-`AGENTS.md` belongs to the gateway workspace. If your desktop is connected to a remote gateway, creating or editing the file changes the remote gateway state. Other clients connected to the same gateway see the same sidebar file and receive change notifications.
+The instructions belong to the folder on the connected Gateway. Other devices using that workspace can see the same saved file if they have access.
 
 ## Related pages
 
-- [Conversation Timeline](/desktop/threads) explains how thread state is rendered.
-- [AGENTS.md Architecture](/architecture/agents-md) explains storage, inheritance, hooks, and prompt injection.
-- [AGENTS.md API](/protocol/agents-md) documents the JSON-RPC methods and notifications.
+- [Organize workspaces and folders](/desktop/workspace)
+- [Save facts or recall a decision](/desktop/memory)

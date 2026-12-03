@@ -1,92 +1,42 @@
 ---
-title: "MCP Catalog"
-description: "Review MCP server health, tools, resources, prompts, and audit history."
+title: "Check and Manage an MCP Connection"
+description: "Inspect available tools, check the connection, and choose when the agent can use it."
 icon: "list"
 ---
 
-The MCP catalog shows what each connected MCP server exposes to Pioneer.
-
-Review the catalog before allowing agents to use a server.
+On Desktop open **MCP** from the bottom bar when your account can manage connections. Select the server for the workspace you're using.
 
 ## Catalog items
 
-An MCP server can expose:
-
-| Item | Meaning |
-| --- | --- |
-| Tools | Actions an agent can call |
-| Resources | Readable external data |
-| Resource templates | Parameterized resources |
-| Prompts | Reusable prompt templates |
+The details can list **Tools** (actions), **Resources** (readable information), **Resource templates** (information that takes a parameter), and **Prompts** (reusable request templates). Check **Health** and **Last error** if the list is incomplete.
 
 ## What to inspect
 
-For each server, review:
-
-- display name
-- transport type
-- runtime status
-- health diagnostics
-- enabled/disabled state
-- implicit/not implicit state
-- tool count
-- resource count
-- prompts
-- policy state
-- recent audit activity
+Check whether the server is enabled and whether its status is **Ready**, **Auth required**, **Degraded**, or **Failed**. Look at the names and descriptions of the tools you plan to use. Read **Audit** to see recent actions, decisions, or failures where recorded.
 
 ## Enable, disable, or change implicit mode
 
-Keep MCP servers explicit-only until you understand what they expose. After they are trusted, decide whether they should be implicit.
-
-An **implicit** MCP server can have its tools picked up automatically when Pioneer decides they are relevant. A **not implicit** MCP server stays available, but agents should use its tools only when you select that server or one of its tools from the composer, or when you explicitly ask for that MCP capability.
-
-Use implicit mode for trusted read-heavy servers that are useful across many threads. Keep write-capable, sensitive, expensive, noisy, or production-facing MCP servers not implicit.
+Use **Enabled** to make the server available or unavailable. Use **Implicit** to let Pioneer consider a trusted connection automatically. With **Implicit** off, choose the server or specific tool with **Add MCP** for a request that needs it.
 
 ## Tool review checklist
 
-Before enabling an MCP server in real workflows, ask:
-
-- What can each tool read?
-- What can each tool write?
-- Does it call external services?
-- Does it need secrets?
-- Does it modify production systems?
-- Does it have rate limits?
-- Does it return sensitive data?
-- Should it be implicit, or only used when explicitly selected?
+Before giving an agent a tool, check what service and account it will use, what it can read or change, and who should see the result. For a first test, choose a read action with a known answer and inspect its output in the conversation.
 
 ## Server lifecycle
 
-From the desktop app you can manage server lifecycle actions such as:
-
-- start
-- stop
-- restart
-- update policy
-- uninstall
-- inspect details
-
-Available actions may depend on transport and server state.
+The available actions depend on the server. **Refresh** reloads the list or status. **Update** edits supported configuration. **Restart** reconnects after fixing a problem when that action is available. **Uninstall** removes a workspace connection you no longer use. For a component owned by an App or Plugin, use the package's management controls where offered.
 
 ## Troubleshooting
 
-<AccordionGroup>
-  <Accordion title="Server requires authentication">
-    Add or refresh the required secret or token, then restart the server.
-  </Accordion>
-  <Accordion title="Server is degraded">
-    Some catalog items may have failed. Review diagnostics and restart after fixing dependencies.
-  </Accordion>
-  <Accordion title="Tools do not appear in a thread">
-    Confirm the MCP server is installed for the same gateway, enabled in the current workspace, and either implicit or selected from the composer for that turn.
-  </Accordion>
-  <Accordion title="A tool call fails">
-    Check server logs, gateway connectivity, credentials, input schema, and external service status.
-  </Accordion>
-</AccordionGroup>
+| What you see | Check next |
+| --- | --- |
+| **Auth required** | Open the details and choose **Sign in** when offered. For a browser or callback problem, see [OAuth servers](/mcp/connecting#oauth-servers). |
+| **Failed** or **Degraded** | Read the last error. Check that the Gateway can reach the address or launch the command. Refresh after fixing it. |
+| Ready, but missing in the composer | Check the Gateway, workspace, account, model, and whether you're in Agent mode. |
+| Tool call failed | Open the action in the timeline and check its input and error. The outside service might have rejected that specific action. |
+
+To change the connected identity, use **Disconnect account** on an authorized connection before signing in to the other account. Use **Cancel** to end a sign-in still in progress. **Clear sign-in** can clear saved sign-in state when the connection is in a failed or cleanup state and the action is available.
 
 ## Further reading
 
-- [MCP Architecture](/architecture/mcp) explains catalog snapshots, server health, and runtime supervision.
-- [Tools Architecture](/architecture/tools) explains how catalog tools become executable agent tools.
+[Set up an MCP connection](/mcp/connecting).

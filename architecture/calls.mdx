@@ -1,0 +1,45 @@
+---
+title: "Thread calls and media"
+description: "Follow a thread call through Gateway admission, the durable call record, LiveKit, reconnect and history."
+---
+
+A thread call has a Gateway control path and a LiveKit media path. Gateway decides which users can join and records the call. Desktop or Mobile opens the media connection and owns its microphone and camera. Voice input to the composer uses a separate capture and transcription flow.
+
+## From Call to a media connection
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Gateway
+    participant Store as PostgreSQL
+    participant Media as LiveKit
+    Client->>Gateway: thread/call start
+    Gateway->>Store: Save call and revision
+    Gateway-->>Client: Call snapshot
+    Client->>Gateway: thread/call connect
+    Gateway-->>Client: Signaling URL and expiring token
+    Client->>Gateway: Signaling with media token
+    Gateway->>Store: Recheck active call and membership
+    Gateway->>Media: Proxy signaling
+```
+
+`MessageProcessor::thread_call` in `crates/gateway/src/message/call_handlers.rs` turns the authenticated request into a gateway, workspace, thread, principal, and session scope. `Calls::process` in `crates/call-service/src/lib.rs` checks membership and applies domain transitions from `crates/calls/src/domain.rs`. `crates/crud-calls` owns the durable record and revision checks. After a revision conflict, read the current snapshot before retrying the transition. The start request carries a UUID request key. Reusing the key lets the service recognize an earlier start.
+
+The call service rechecks media access. `Calls::admit` validates the credential's room and identity, current participant state, and continuing access to the call. It rejects held participants and ended calls. The client uses the returned signaling URL so routing can match the deployment. When relay media is configured, its ICE routes belong to the signaling socket. The proxy refuses a signal-only resume in that case, so the client SDK can reconnect and negotiate new routes. [Thread Calls API](/protocol/calls)
+
+## Publishing changes and handling reconnect
+
+The call service signals changes and reconciles the durable call record, presence and media rooms. `publish_call_changed` filters recipients against both call visibility and current thread membership. Clients refresh the snapshot after reconnect. A media transport failure can require restore or resume against the recorded participant and session. Treat the active media connection as separate from the revisioned call snapshot.
+
+At Gateway startup, `prepare_thread_calls` invokes recovery for prior active calls. `Calls::close_inherited` closes them or expires an overdue ring. Clients can read call history independently of the local media connection.
+
+## Voice input in the composer
+
+Voice input starts with a composer capture plan and a Gateway voice session. The shell opens the microphone. The client sends audio as `VOC1` frames, and Gateway's voice session pipeline owns buffering, transcription and finalization. On finalize, Gateway combines the frozen composer context with the transcript, commits a Message-mode submission or starts executable work, and reports the session result. The client matches that result to the original capture operation. A call can stay open while its thread timeline receives ordinary messages.
+
+## Where to change behavior
+
+- For a transition or visibility rule, start with `crates/calls/src/domain.rs`, then follow its admission and write in the call service and CRUD domain.
+- For signaling and room lifecycle, follow `Calls::admit`, the LiveKit integration in `crates/calls/src/livekit.rs`, and `crates/gateway/src/transport/http/calls.rs`. That file also contains the signaling tests.
+- For a client change, start at `crates/client/src/calls.rs` and check Desktop integration in `crates/desktop-thread/src/calls`. To inspect mobile control and media behavior, see `pioneer-app/src/services/calls/controller.ts` and `media.ts`. Check their adjacent tests when changing restore or media state.
+- For voice input, start with `crates/gateway/src/message/voice_handlers.rs` and `crates/client/src/composer/voice.rs`. The finalization handler owns submission and the client reduces its outcome. [Voice API](/protocol/voice)

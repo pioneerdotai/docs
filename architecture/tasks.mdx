@@ -8,18 +8,18 @@ Tasks are durable units of work owned by the gateway. They can be created by cli
 Tasks exist because some assistant work must outlive a foreground turn. It may need to run later, retry, report progress, coordinate child threads, or detach from the parent conversation. The task runtime stores that work durably.
 
 <Tip>
-  Read this page together with [Agent Loop](/architecture/agent-loop). The agent loop exposes task tools; the task runtime owns the durable task tree and subagent execution.
+  The [agent loop](/architecture/agent-loop) exposes task tools. The task runtime owns the durable task tree and runs subagents.
 </Tip>
 
 ## Why tasks are separate from threads
 
 A thread is a conversation timeline. A task is a unit of work with lifecycle, trigger, retry policy, dependencies, delivery, and optional child execution. Sometimes a task creates a hidden thread to do its work, but the task is still the owner of scheduling and result semantics.
 
-Keeping tasks separate from threads allows Pioneer to answer questions that a transcript alone cannot answer: is this work scheduled again, did it retry, which child run produced the result, is delivery still pending, did a write lock block execution, and what should happen if the gateway restarts?
+The task record tracks the next scheduled run, retries, the child run that produced the result, pending delivery, and write-lock conflicts. The Gateway reads that state to recover after restart.
 
 ## Composer-launched detached work
 
-The asynchronous thread behavior uses the task runtime instead of a second ad hoc execution path. A submission from a `Collaborative` thread is admitted as detached task work. The gateway stores the original composer launch as `TaskComposerWork`, creates a task run and hidden child conversation, then rebinds the launch to the child thread and child turn before starting the agent loop.
+When the composer submits an executable turn in a `Collaborative` thread, Gateway routes it to the task runtime as detached work. `composer_detached_task_start` in `message/turn_handlers.rs` captures the launch as `TaskComposerWork`. The executor binds the launch to the child thread and child turn before starting the selected runtime. A Message-mode submission follows the separate persistence path in `message/message_turn.rs`.
 
 The launch record preserves the request's execution inputs: provider and model selection, reasoning settings, permission profile, selected skills and MCP capabilities, attachments, and runtime options. A later message in the parent thread cannot silently change those inputs. The run also stores a conversation snapshot so it can be recovered or replayed with the context that existed when the request was launched.
 
@@ -27,7 +27,7 @@ Detached work is projected into the parent's semantic timeline as a `DetachedTas
 
 `ThreadOriginKind::Collaborative` selects detached composer execution. `DirectMessage`, legacy `User`, `TaskRun`, and `System` origins retain foreground composer execution. This policy belongs to the gateway thread contract, so clients must use the resolved thread origin and execution mode instead of guessing from visibility or lineage.
 
-Voice-created turns follow the same rule. A voice request in a regular collaborative thread runs asynchronously, while a voice follow-up inside a task conversation remains part of that task instead of creating an unnecessary nested task.
+Executable voice submissions in collaborative threads can follow the same detached route. A Message-mode voice submission follows the message commit path.
 
 ## Runtime structure
 
@@ -49,11 +49,13 @@ The `TaskProjector` keeps task, trigger, run, dependency, delivery, write-lock, 
 
 ## Triggers and scheduling
 
-Tasks can be immediate, scheduled for a time, interval-based, or cron-like. `TaskTriggerCalculator` validates trigger specs and computes initial and next fire times.
+A trigger can be immediate, scheduled, interval, cron, manual, external, or dependency-based. A task-event dependency can subscribe to durable worker events and can carry an additional interval or cron schedule. Each accepted source event creates a distinct monitor occurrence. Source event identity deduplicates replay. Source eligibility and review candidate state are rechecked before consuming pending work.
 
-`TaskScheduler` wakes from three sources: explicit notification, task event bus activity, and sleep until the next due item. Each pass processes due active triggers, due retry runs, and queued runs whose ready time has arrived.
+The scheduler wakes on changes and known deadlines. It admits eligible queued and retryable runs and calculates subsequent fire times according to the trigger and catch-up policy. Concurrency policy controls the number of active runs and how conflicts are handled. Claims and leases coordinate durable ownership and restart recovery.
 
-Concurrency policy controls whether a task can have multiple active runs. For recurring triggers, the scheduler computes the next fire time after each run is queued. For one-shot triggers, the trigger becomes exhausted.
+A finish request stops future admission and allows already admitted work, including required review, to complete. Cancel can interrupt work under the configured lifecycle and actor rules. See [Tasks API](/protocol/tasks) for trigger and lifecycle contracts.
+
+A worker-event subscription can follow a worker's pending candidate through `review_required`. The monitor run reads the exact candidate from the event and checks whether it is still pending. A revision turn can produce a new candidate, which can generate another `review_required` event. Keep the candidate ID with the decision. The bundled orchestrator uses this path to review worker results. Its instructions are in `resources/skills/pioneer/orchestrator`. The subscription tests in `crates/tasks/src/tests_subscriptions.rs` cover replay of late candidates and revisions. The Gateway task event fanout tests cover resuming from the durable event cursor.
 
 ## Executors
 
@@ -83,7 +85,9 @@ Subagents are task runs with durable lineage. The child thread gives the agent a
 
 ## Parent review and revision state
 
-When review is enabled for an attached subagent task, child completion creates a result candidate rather than immediately completing the run. The execution enters `waiting_review`, and `task/wait` can return a `reviewRequired` item to the parent agent.
+The model-facing `task_create` tool defaults `requireReview` to false for all trigger and attachment types. When review is enabled, `maxRevisionRounds: null` explicitly allows unlimited revisions. Omit the field for the site default. Review and delivery are independent. A reviewed immediate background task defaults to delivery mode `none` unless an explicit permitted policy is supplied. See the input and normalization in `crates/gateway/src/task_tools/mod.rs`.
+
+For an attached task that requires review, a completed child turn produces a candidate and the run stays open. The execution enters `waiting_review`, and `task/wait` can return a `reviewRequired` item to the parent agent.
 
 The parent has three normal choices:
 
@@ -97,11 +101,11 @@ Requesting a revision records a review event with concrete feedback, marks the c
 
 The review event log is separate from the candidate row. This supports multiple reviewers, advisory reviews, user approvals, overrides, and dispute history without overloading one mutable result field. A candidate can have many review events, but a final decision event resolves it.
 
-Foreground attached subagent work uses parent-agent review by default. Scheduled and detached tasks must not wait forever for a foreground parent turn, so they can use runtime auto-accept behavior instead of entering the parent review loop.
+Review for model-created work is explicitly requested and can apply to attached or detached work. An authorized reviewer can accept the exact saved candidate, request a revision in the same child thread, or cancel the work. The runtime can resolve policies that permit automatic acceptance.
 
 ## Task tools in the agent loop
 
-When task orchestration is available, the agent materializes task tools into the normal tool router. The task domain is lazy-visible: preflight may reveal concrete task tools before the first main round, or the model can call `request_tools` with the `task` domain to reveal them for the next round. The prompt compiler includes the task orchestration policy when task tools are materialized. The model can create attached tasks, wait for task sets, cancel tasks, detach tasks, and observe results.
+When task orchestration is available, the agent materializes task tools into the normal tool router. The task domain is lazy-visible: the model can call `request_tools` with the `task` domain to reveal them for the next round. The native Agent compiler includes Tasks and Subagents policy in the provider instructions independently of tool materialization. Check the router and the provider round’s tool declarations to see whether a specific task tool is exposed. The model can create attached tasks, wait for task sets, cancel tasks, detach tasks, and observe results.
 
 The parent turn is not allowed to silently finish while attached tasks created by that turn are still active. The agent loop injects a system observation telling the model to call exactly one of wait, cancel, or detach.
 
@@ -109,7 +113,7 @@ When `task/wait` returns review-required candidates, the task tool provider expo
 
 If the review content is truncated, the parent agent can call `task_result` with the exact candidate id from `task/wait` and continue with the returned cursor. The tool reads a bounded reviewer-safe projection of that immutable candidate, so the parent can inspect the full result without exposing extraction diagnostics, source runtime identifiers, host paths, or task configuration. A revision produces a new candidate, which prevents a read for one round from being confused with the next round.
 
-Child agent turns run through the same agent loop as foreground agent turns, including turn preflight before the child main provider request. They receive a task runtime hook context so memory policy and post-turn extraction can distinguish task-owned context from ordinary user-thread context.
+Child agent turns use the native or CLI runtime selected at admission. The child execution grant constrains its policy and launch selection. They receive a task runtime hook context so memory policy and post-turn extraction can distinguish task-owned context from ordinary user-thread context.
 
 Child turns also receive a permission profile and security cap derived from the parent turn or task policy. The cap is restrictive: policy intersection keeps `deny` stricter than `ask`, `ask` stricter than `allow`, and the effective mode cannot become broader than the parent/task contract. Filesystem roots, network policy, process policy, and sandbox mode are also intersected so delegated work cannot silently gain more access than the parent turn or task allowed.
 
@@ -119,9 +123,9 @@ Retry policy can schedule retry runs after failures. Write locks prevent unsafe 
 
 A delivery is a durable record with a delivery key, target, result or error snapshot, status, attempt count, next-attempt time, and optional delivered turn or notification id. Thread delivery resolves a semantic target such as the origin thread, current thread, collaboration root, or an exact thread to a canonical thread id before the task is persisted. Webhook delivery stores a fingerprint rather than exposing a secret URL in ordinary projections.
 
-Delivery processing records `queued`, `started`, `delivered`, `failed`, and `cancelled` state. Each attempt retains its number, timestamps, HTTP status when applicable, and an error or response fingerprint. A retry or gateway restart therefore does not create an invisible duplicate handoff. Clients can inspect `task/deliveries` and use delivery events to show whether the result is still being delivered.
+Delivery processing records `queued`, `started`, `delivered`, `failed`, and `cancelled` state. Each attempt retains its number, timestamps, HTTP status when applicable, and an error or response fingerprint. This journal lets clients inspect progress in `task/deliveries`. For webhooks, the receiver can apply the request before Gateway receives the HTTP response and records success. A retry sends the same delivery key in `Idempotency-Key`. The receiver must deduplicate by that key when applying an effect that should happen once.
 
-User-notification delivery is a first-class target. The gateway writes a durable notification for the intended principal, and clients read it with `task/user_notification/list` and acknowledge it with `task/user_notification/acknowledge`. Acknowledging a notification changes inbox state; it does not remove the task result.
+For inbox delivery, the gateway writes a durable notification for the intended principal, and clients read it with `task/user_notification/list` and acknowledge it with `task/user_notification/acknowledge`. Acknowledging a notification changes inbox state; it does not remove the task result.
 
 Cleanup for an attached task is a durable terminal effect. The turn prepares the cleanup contract, and the gateway runs it from the native terminal-effect outbox after the terminal commit. This keeps cleanup out of the terminal acknowledgement path and gives it a retry, claim, and unresolved state. The cleanup handler is idempotent and uses the runtime contract captured by the originating turn, so a later task or provider change cannot silently reinterpret an old obligation.
 
@@ -129,18 +133,18 @@ Cleanup for an attached task is a durable terminal effect. The turn prepares the
 
 An agent task can become blocked when its policy, permission cap, provider, runtime, write lock, or execution window prevents progress. When a task is blocked, active recurring triggers are paused atomically so the scheduler does not keep creating runs that will fail for the same reason. The task remains inspectable with its error and blocked timestamp.
 
-An authorized caller can explicitly resume or readmit blocked work after fixing the condition. Readmission creates a new execution decision under the current authorization and policy snapshot. It does not blindly reuse a stale lease or silently widen the task's permissions. `task/resume` is also used for paused triggers, so clients should distinguish trigger resumption from a new run after a blocked state by the returned task and run state.
+An authorized caller can explicitly resume or readmit blocked work after fixing the condition. Readmission creates a new execution decision under the current authorization and policy snapshot. Readmission does not reuse a stale lease or silently expand the task's permissions. `task/resume` is also used for paused triggers, so clients should distinguish trigger resumption from a new run after a blocked state by the returned task and run state.
 
 The public task configuration path is authorization-gated. Clients can render task settings from capability snapshots, but the gateway revalidates task creation, update, pause, resume, cancellation, review, delivery, and artifact operations at the mutation boundary.
 
-Startup reconciliation repairs tasks and runs that were active when the gateway stopped. This is why task state is stored durably and projected rather than kept only in runtime memory.
+On startup, the Gateway uses persisted task state to reconcile tasks and runs that were active when it stopped.
 
 ## Related pages
 
 - [Gateway](/architecture/gateway) explains how the gateway starts the task runtime and bridges task events.
 - [Agent Loop](/architecture/agent-loop) explains how task tools are exposed during a turn.
 - [Permission System](/architecture/permissions) explains task permission caps, security caps, and turn permission profile inheritance.
-- [Prompt And Context](/architecture/prompt) explains the task orchestration prompt section.
+- [Prompt And Context](/architecture/prompt) explains how task policy is delivered to the provider.
 - [Persistence Layer](/architecture/persistence) explains task events and task projectors.
 - [Agent Domain](/architecture/agent-domain) explains execution identities and delegated task actions.
 - [Observability](/architecture/observability) explains task recovery, database repair, and operation diagnostics.

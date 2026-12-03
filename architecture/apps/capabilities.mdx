@@ -1,0 +1,29 @@
+---
+title: "App capabilities"
+description: "Trace an App's skills and MCP tools from the package to discovery and an authorized agent call."
+---
+
+An App's manifest can install native skill and MCP components. Gateway records each component's identity and ownership under the workspace App. The composer's App entry is a parent selection. Selecting it can enable several skills and MCP servers for a single turn.
+
+## Bind a capability to a turn
+
+For a tool that appears in one place but fails in another, compare the installed component link, workspace catalog, and turn binding in that order. The catalog can describe a tool without granting an invocation. The invocation must still resolve its authorized component and execution.
+
+1. The workspace catalog projects the App ID, current revision, and component availability.
+2. The client attaches the App capability to the turn. Gateway checks workspace access, the App's current revision and state, and the policies on its children.
+3. Approved skill instructions and tools become inputs to the turn. Gateway resolves effective components on the server and rechecks authority when it dispatches the call.
+4. Disabling or replacing components changes what can be selected and invoked. Updated or revoked ownership cannot be used through a stale client catalog.
+
+Users can select an App in the composer. If the App's implicit invocation policy is enabled, individual components are still subject to their own policy and the turn's authorization. See the [Turn capability contract](/protocol/turns#turn-capabilities) for the parent envelope and [MCP architecture](/architecture/mcp) for native MCP lifecycle and policy.
+
+## Hosted MCP
+
+A package MCP entry with `type: "pioneer"` and the reserved host `pioneer-app-runtime.internal` names a route on the owning App. Gateway resolves the entry through the installed component link. For a managed App, it acquires a runtime hold and routes to the current ready execution. For a Dev App, it uses the registered local origin and scoped credential.
+
+Discovery uses the execution credential. Tool calls also carry the initiating user and admitted agent IDs. Gateway clears and sets the authority headers. The App backend authenticates the execution and applies its own record-level policy to the user. An active component can publish a catalog snapshot to make tools discoverable while the managed App is idle-unloaded. A call to an admitted tool can wake the App and bind to the new execution.
+
+## Native skill and MCP sources
+
+An App-owned skill runs through the skill runtime with the package's selected files. A native stdio MCP child starts under the Gateway host account with its package and data paths. A remote MCP component can use its own transport and authorization. Component approval and OAuth follow the native workflow. These paths preserve the owning App's lifecycle and scope.
+
+[Agent tools and skills](/develop-apps/agent-tools) has an end-to-end hosted MCP example. Sources include the [App resolver](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/apps.rs), [package coordinator](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/message/packages.rs), [MCP service](https://github.com/pioneerdotai/pioneer/blob/main/crates/gateway/src/mcp_service.rs), and [transport integration](https://github.com/pioneerdotai/pioneer/blob/main/crates/mcp/src/oauth.rs).

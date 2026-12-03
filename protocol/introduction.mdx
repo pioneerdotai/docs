@@ -3,9 +3,9 @@ title: "Protocol Introduction"
 description: "Pioneer's JSON-RPC 2.0 protocol: transport, authentication, envelopes, method names, notifications, ids, schemas, and conventions."
 ---
 
-Pioneer clients communicate with a gateway through JSON-RPC 2.0 over WebSocket. The desktop app, mobile app, shared client core, and custom clients use this contract without linking to gateway internals.
+Desktop, mobile, and custom clients connect to the Gateway over WebSocket using JSON-RPC 2.0. The shared client core uses the same contract.
 
-The protocol reference documents the public surface from `crates/protocol`. If a method, event, or payload is not exported there, treat it as an implementation detail.
+`crates/protocol` defines the public API. If a method, event, or payload is not exported there, treat it as an implementation detail.
 
 ## Transport
 
@@ -15,7 +15,9 @@ The default gateway listener is:
 ws://localhost:17878
 ```
 
-The gateway accepts WebSocket text frames containing JSON-RPC requests. Server responses and notifications are also WebSocket text frames. A small number of upload paths use binary frames; those are documented on the relevant feature page. The same gateway also exposes unauthenticated operational HTTP endpoints, `/health`, `/ready`, and `/health/native`; their readiness contract is described in [Observability and runtime maintenance](/architecture/observability).
+Requests, responses, and notifications travel in WebSocket text frames. Some upload methods use binary frames. The Gateway also exposes `/health`, `/ready`, and `/health/native` over HTTP without authentication. See [Observability and runtime maintenance](/architecture/observability) for the readiness contract.
+
+Gateway enforces an outbound payload budget per connection, with space reserved for replies and control traffic. It can retire a connection when an envelope cannot be admitted or a socket write exceeds its deadline. Use bounded read APIs such as timeline pages and retained tool-result pages. After reconnect, rebuild authorized state from read APIs and establish new live subscriptions.
 
 ## Authentication
 
@@ -81,7 +83,9 @@ Successful responses return the same id:
           "mcp_write_or_unknown": "allow",
           "dynamic_skill_tool": "allow",
           "computer_use": "allow",
-          "task_subagent": "allow"
+          "task_subagent": "allow",
+          "memory_write": "allow",
+          "agent_action": "allow"
         }
       }
     }
@@ -132,7 +136,7 @@ Notifications are server-to-client JSON-RPC messages without an id. They are how
 }
 ```
 
-Clients should treat request responses as acceptance or lookup results, not as the complete operation. For example, `turn/start` returns after the gateway accepts the turn; the assistant response arrives through `turn/*` and `item/*` notifications.
+A response confirms acceptance or returns a lookup result. After `turn/start` confirms acceptance, follow `turn/*` and `item/*` notifications for the assistant response.
 
 ## Naming conventions
 
@@ -181,7 +185,7 @@ When implementing a client, use this reference for behavior and the generated sc
     Provider listing, model listing, and API key management.
   </Card>
   <Card title="CLI Runtime" href="/protocol/cli-runtime">
-    Codex CLI and Claude Code runtime listing, model catalogs, thread bindings, approvals, login, review, compaction, fork, and turn steering.
+    Codex CLI, Claude Code, and OpenCode runtime listing, model catalogs, thread bindings, approvals, login, review, compaction, fork, and turn steering.
   </Card>
   <Card title="Settings" href="/protocol/settings">
     Gateway-scoped general, memory, self-improvement, thread-context, CLI runtime, remote-access, and voice-input settings read/update methods.

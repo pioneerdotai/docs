@@ -3,7 +3,7 @@ title: "Threads API"
 description: "Starting threads, reading thread models and history, managing the thread tree, and handling thread notifications."
 ---
 
-Threads are Pioneer's durable conversation containers. A thread belongs to a workspace, has a mode, stores its turns, and appears in the workspace tree unless it is hidden. Message clients render ordinary conversations; Agent, task, and subagent flows can create hidden threads that remain durable and auditable.
+A thread belongs to a workspace and stores its turns and execution mode. Visible threads appear in the workspace tree. Agent, task, and subagent flows can create hidden threads whose history remains available for audit.
 
 The protocol separates thread data from sidebar layout. Use `thread/get` for one thread, `thread/timeline/page` for a paginated conversation view, and `thread/tree` for the complete workspace tree.
 
@@ -11,7 +11,10 @@ The protocol separates thread data from sidebar layout. Use `thread/get` for one
 
 | Method | Params | Result | Purpose |
 |---|---|---|---|
-| `thread/start` | `ThreadStartParams` | `ThreadStartResponse` | Create or open a thread. |
+| `thread/start` | `ThreadStartParams` | `ThreadStartResponse` | Start a thread, including creation where admitted. |
+| `thread/open` | `ThreadGetParams` | `ThreadStartResponse` | Open an authorized existing thread or owned runtime draft. |
+| `thread/draft/release` | `ThreadUnsubscribeParams` | `ThreadUnsubscribeResponse` | Release the runtime draft subscription. |
+| `threads/tools/result/read` | `ThreadToolResultReadParams` | `ThreadToolResultReadResponse` | Read a bounded page of a retained tool result. |
 | `thread/update` | `ThreadUpdateParams` | `ThreadUpdateResponse` | Rename, archive, or change the visibility of a thread. |
 | `thread/get` | `ThreadGetParams` | `ThreadGetResponse` | Load one thread. |
 | `thread/tree` | `ThreadTreeParams` | `ThreadTreeResponse` | Load threads, folders, and placements for a workspace. |
@@ -28,6 +31,12 @@ The protocol separates thread data from sidebar layout. Use `thread/get` for one
 | `thread/folder/move` | `ThreadFolderMoveParams` | `ThreadFolderMoveResponse` | Move a folder. |
 | `thread/folder/delete` | `ThreadFolderDeleteParams` | `ThreadFolderDeleteResponse` | Delete a folder. |
 | `thread/unsubscribe` | `ThreadUnsubscribeParams` | `ThreadUnsubscribeResponse` | Stop receiving live notifications for a thread. |
+
+## Opening an existing thread
+
+`thread/open` accepts `ThreadGetParams` with `thread_id`. It opens an authorized existing thread for live interaction and returns the thread-start response contract. Use `thread/get` for a read without opening. `thread/draft/release` uses `ThreadUnsubscribeParams` to release connection-owned draft state.
+
+`threads/tools/result/read` accepts `ThreadToolResultReadParams` with `workspace_id`, `thread_id`, `turn_id` and `item_id`. It returns bounded text from the canonical retained result, or the retained output log when `output_log` is true. Continue using the opaque `next` cursor and stop at `eof`. The cursor binds the offset to a source version. Start from the first page when a cursor becomes stale.
 
 ## Starting a thread
 
@@ -52,8 +61,6 @@ Clients provide the thread id. This supports reconnect and optimistic UI flows: 
 }
 ```
 
-Important fields:
-
 | Field | Meaning |
 |---|---|
 | `thread_id` | Client-provided stable id. |
@@ -70,7 +77,7 @@ Important fields:
 
 ## Thread modes
 
-`Message` and `Agent` are part of the thread model, not separate APIs. A client starts turns the same way in both modes through `turn/start`; the gateway decides which execution path to run. `Chat` is retained for compatibility with older data.
+Use `turn/start` in both `Message` and `Agent` mode. The Gateway chooses the execution path from the thread mode. `Chat` is retained for compatibility with older data.
 
 In `Message` mode the gateway focuses on conversation with the selected model and does not expose skill or MCP controls. In `Agent` mode the gateway can compile richer context, expose tools, call MCP servers, invoke skills, create tasks, and coordinate subagents. Clients should show the mode clearly because it changes what a user should expect from a turn.
 
@@ -84,7 +91,7 @@ Thread origin also determines how a Composer submission is admitted:
 | `direct_message` | `foreground_turn` | The Composer request runs in the current conversation. |
 | `user`, `task_run`, `system` | `foreground_turn` | Compatibility and internal origins that keep foreground Composer behavior. |
 
-Clients should render the resolved execution behavior from the thread contract. Do not infer it from sidebar visibility: a hidden task thread and a visible collaborative thread have different roles, but both are gateway-owned execution state.
+Use the thread contract to display the execution behavior the gateway resolved. Sidebar visibility alone cannot tell you how the thread runs. The gateway owns execution state for both hidden task threads and visible collaborative threads.
 
 ## Reading one thread
 
@@ -134,7 +141,7 @@ See [AGENTS.md API](/protocol/agents-md) for reading and editing full file conte
 
 ## Moving threads and folders
 
-Use move methods for tree edits instead of mutating local order and hoping the gateway catches up.
+Send tree edits through the move methods so the Gateway can persist the new order.
 
 ```json
 {
@@ -155,11 +162,11 @@ Folder methods follow the same shape: create a folder under a workspace, move it
 
 `thread/timeline/page` is the public thread-level read API. It returns semantic blocks for user messages, turn work, detached task runs, assistant messages, terminal state, and pending runtime requests. Use `turn/work/page` from the [Turns API](/protocol/turns) to expand the work inside a turn.
 
-The response includes a projection version and before/after cursors. A reconnecting client should refetch the affected page when it receives `thread/timeline/blocks/changed`, rather than rebuilding the view from notification order.
+The response includes a projection version and before/after cursors. After reconnecting, refetch the affected page when you receive `thread/timeline/blocks/changed`.
 
 `thread/read` records how far the current principal has read. The response returns the canonical cursor and unread count. Use `thread/read/changed` as an invalidation event for other clients.
 
-For agent-side "what did we discuss earlier?" behavior, Pioneer uses thread episodic context internally: visible conversation material is indexed, searched, filtered, and inserted as bounded prompt snippets when recall decides it is useful. That layer is configured through settings and described in [Thread Episodic Context](/architecture/thread-episodic-context).
+Agent turns can search authorized older conversation fragments through the threads tools. Indexing and retrieval are described in [Thread Episodic Context](/architecture/thread-episodic-context).
 
 ## Participants and linked files
 
@@ -169,7 +176,7 @@ The patch-history methods expose file changes associated with the thread. They r
 
 ## Semantic timeline page
 
-`thread/timeline/page` is the paginated, semantic timeline read API used by shared client timeline reducers. It returns display-oriented blocks rather than raw event rows.
+Shared client reducers use `thread/timeline/page` to load pages of display blocks.
 
 ```json
 {
@@ -215,7 +222,7 @@ Generated schemas:
   "id": "fffffffffffffffffffff",
   "method": "thread/unsubscribe",
   "params": {
-    "thread_id": "thr_000000000000000001"
+    "threadId": "thr_000000000000000001"
   }
 }
 ```

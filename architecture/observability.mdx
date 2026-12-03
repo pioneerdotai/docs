@@ -3,7 +3,7 @@ title: "Observability and runtime maintenance"
 description: "How Pioneer records startup, operation, performance, and recovery diagnostics without making telemetry part of product state."
 ---
 
-Pioneer has two related diagnostic paths. Local tracing and structured logs help an operator inspect a gateway. Optional Sentry and OpenTelemetry pipelines provide runtime and performance signals for configured deployments. Neither path is the source of truth for threads, tasks, or authorization. Durable state stays in `gateway.db` and the related stores.
+Inspect a Gateway through local traces and structured logs. Deployments can also export runtime and performance data through Sentry and OpenTelemetry. Durable state stays in PostgreSQL and the related stores.
 
 ## Shared observability crate
 
@@ -24,7 +24,7 @@ The telemetry target is part of the resource metadata. Current targets are `pion
 
 Telemetry export is behind a runtime consent gate. Sentry events are dropped when the gate is closed. OTLP metrics and traces use the same gate, including signals already buffered by an SDK during an opt-out transition.
 
-Changing consent does not block a settings request on exporter shutdown. Disabling closes the gate immediately. Re-enabling drains old buffers before opening the gate again, so data recorded before the new opt-in is not exported as if it were new consented data. Flushes for mobile and desktop startup are scheduled away from the UI thread.
+A consent change returns without waiting for the exporter to shut down. Opting out closes the gate immediately. Re-enabling drains old buffers before opening the gate again, so data recorded before the new opt-in is not exported as if it were new consented data. Flushes for mobile and desktop startup are scheduled away from the UI thread.
 
 The gateway configuration controls whether the pipeline is enabled, its metrics and traces endpoints, the export interval, and the export timeout. The default app configuration points to the Pioneer OTLP endpoints and enables the gateway telemetry setting. Operators can override the setting and endpoint values in their gateway configuration. The effective consent state remains the final gate.
 
@@ -34,7 +34,7 @@ Gateway operation traces describe bounded stages such as request admission, prov
 
 Labels are kept at operational cardinality. They identify stable operation, provider, runtime, stage, outcome, or target categories. They should not contain message text, arbitrary paths, raw URLs, tokens, user prompts, or unbounded ids.
 
-Startup is measured as a stage report rather than one opaque duration. Gateway stages include configuration and secret readiness, database setup, migrations or startup repair, provider readiness, task recovery, and service readiness. Desktop and mobile record connection, authentication, bootstrap, projection, and first usable state through their respective startup reports.
+Startup reports timings for each stage. Gateway stages include configuration and secret readiness, database setup, migrations or startup repair, provider readiness, task recovery, and service readiness. Desktop and mobile record connection, authentication, bootstrap, projection, and first usable state through their respective startup reports.
 
 Turn-start traces split the path to first model output into bounded phases. They include database admission, pool, execution, and commit timings plus work counts for measured phases, so operators can separate gateway preparation from runtime startup. Detailed child observations are capped; SQL, prompts, and request identifiers are not collected.
 
@@ -46,7 +46,7 @@ CLI runtime readiness follows the same principle but has runtime-specific states
 
 ## Native lifecycle readiness
 
-The gateway exposes three small operational endpoints:
+The Gateway exposes three HTTP endpoints for operators.
 
 | Endpoint | Contract |
 | --- | --- |
@@ -71,21 +71,11 @@ These signals describe bounded operational state. They do not replace `thread/ti
 
 ## Database maintenance and repair
 
-Startup is not the only maintenance point. The gateway runs cooperative database maintenance and post-startup work so repair does not monopolize the SQLite writer. The runtime includes:
-
-- fair SQLite write admission;
-- bounded database operation metrics;
-- incremental read-model repair;
-- projection stream state backfill;
-- patch-history projection repair;
-- execution-authority and authorization integrity checks;
-- compression and legacy state cleanup where needed.
-
-Repair is designed to preserve the durable source rows and rebuild projections from them. A repaired projection is not a new user action. Clients may receive a changed notification after repair and should reload through the normal read method.
-
-The database uses a single SQLite connection by default. Write admission and maintenance limits keep long repair work from starving interactive turns. This is an operational property of the gateway, not a guarantee that every provider or filesystem operation completes within one request.
+Gateway runs interactive requests and background maintenance through scoped PostgreSQL pools. See [Persistence Layer](/architecture/persistence) for routing and scheduling. Local diagnostics can inspect resource use and capture bounded samples. Execution observations expose durable, authorized thread or workspace execution state through [Execution diagnostics](/protocol/execution).
 
 ## Failure reporting
+
+When a turn appears stuck, distinguish Gateway admission, runtime activation and the durable terminal transition. Use the trace for timing and the authorized thread or task read for state. A missing telemetry export cannot settle the turn or change what its client can reload.
 
 Observability separates a failure from its recovery state. A provider timeout, a lost runtime event stream, a blocked permission request, a stale task lease, and a missing patch-history range have different user actions. Gateway code records the typed outcome and publishes a durable or live notification when the product surface needs it.
 
@@ -104,7 +94,7 @@ For a reconnecting client, notifications are hints. Rebuild state from `thread/t
 | Patch metrics | `crates/observability/src/patch_telemetry.rs` |
 | Native lifecycle metrics | `crates/observability/src/metrics.rs` |
 | Native readiness probe | `crates/gateway/src/message/native_health.rs` |
-| Native terminal-effect outbox | `crates/crud/src/repositories/native_terminal_effect_outbox.rs`, `crates/entity/src/native_terminal_effect_outbox.rs` |
+| Native terminal-effect outbox | `crates/crud-execution/src/native_terminal_effect_outbox.rs`, `crates/entity/src/native_terminal_effect_outbox.rs` |
 | Gateway maintenance | `crates/gateway/src/database/maintenance`, `post_startup.rs`, `bootstrap.rs` |
 | Gateway wiring | `crates/gateway/src/epic5_observability.rs`, `operations.rs` |
 

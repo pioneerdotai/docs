@@ -3,7 +3,7 @@ title: "CLI Runtime API"
 description: "Listing CLI agent runtimes, selecting runtime models, binding Pioneer threads to native CLI threads, steering turns, handling approvals, and login flow."
 ---
 
-CLI runtimes let a Pioneer turn run through a local CLI-backed agent process instead of a direct model API provider. The current committed runtime adapters cover Codex CLI and Claude Code through `pioneer-cli-agent-runtime`. Each configured instance reports its own capabilities and readiness, so clients can use the same protocol for both runtimes.
+Gateway can run a turn through a local Codex CLI, Claude Code, or OpenCode process. Each configured instance reports its readiness and supported operations.
 
 CLI runtimes are not `pioneer-provider` adapters. API providers expose `provider/*` methods. CLI runtimes expose `cli_runtime/*` methods and are selected as an execution backend on `turn/start`.
 
@@ -36,7 +36,7 @@ A `RuntimeSummary` includes:
 | Field | Meaning |
 | --- | --- |
 | `runtime_id` | Stable gateway runtime id, for example `codex` or `claude`. |
-| `kind` | Runtime kind, currently `codex` or `claude`. |
+| `kind` | Runtime kind, `codex`, `claude`, or `opencode`. |
 | `display_name` | Human-readable label for model selectors and settings UI. |
 | `enabled` | Whether the runtime instance is enabled. |
 | `status` | Tagged status such as `ready`, `needs_auth`, `missing_binary`, `degraded`, or `unsupported_version`. |
@@ -50,7 +50,7 @@ A `RuntimeSummary` includes:
 
 Diagnostics are sanitized before they cross the protocol boundary. Secret-like keys, bearer tokens, raw payloads, and long lines are redacted or truncated.
 
-`capabilities.supports_mcp_tools` means the runtime can receive the gateway's selected MCP projection for a turn. It does not mean every configured server or tool is available: workspace policy, turn permissions, provider support, catalog state, readiness, and the shared MCP limits still apply. Clients should use the capability flag as an eligibility signal and render the actual accepted or rejected capability results from the turn projection.
+`capabilities.supports_mcp_tools` means the runtime can receive the gateway's selected MCP projection for a turn. Which servers and tools are available depends on workspace policy, turn permissions, provider support, catalog state, readiness, and shared MCP limits. Clients should use the capability flag as an eligibility signal and render the actual accepted or rejected capability results from the turn projection.
 
 ## Listing runtimes
 
@@ -252,7 +252,7 @@ CLI runtime notifications are:
 
 ## Settings
 
-Configured CLI runtime instances are exposed through `settings/get` under `settings.cli_runtimes.instances`. The default list contains enabled `codex` and `claude` instances. Updating `settings.cli_runtimes` replaces the runtime instance list stored in `gateway-settings.toml`.
+Configured CLI runtime instances are exposed through `settings/get` under `settings.cli_runtimes.instances`. The default list contains `codex`, `claude`, and `opencode` instances when no custom instance list is configured. Their enabled state inherits the startup default. Updating `settings.cli_runtimes` replaces the runtime instance list stored in `gateway-settings.toml`.
 
 Operator defaults can also come from app config under `[gateway.cli_agent_runtime]` and `[gateway.cli_agent_runtimes.<id>]`. User-facing clients should prefer `settings/get` and `settings/update` for runtime changes.
 
@@ -323,3 +323,7 @@ Generated schemas include:
 - [Permission System](/architecture/permissions) explains how Pioneer permission modes and security snapshots map into CLI runtime approval and sandbox policies.
 - [Provider System](/architecture/providers) explains why CLI-backed runtimes are separate from API provider adapters.
 - [Client Architecture](/architecture/clients) explains how desktop and mobile consume runtime projections.
+
+## OpenCode
+
+The Gateway-managed OpenCode adapter uses the configured `opencode` executable and a server session. Use `cli_runtime/list`, status, and model discovery to determine the exact operations available for an instance. Approvals use the shared CLI request contract. OpenCode and Codex or Claude can differ in session startup, model metadata, approval capabilities, and recovery.
