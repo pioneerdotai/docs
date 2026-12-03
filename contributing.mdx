@@ -21,16 +21,44 @@ Open the [Pioneer source repository](https://github.com/pioneerdotai/pioneer). S
 - Platform dependencies for the selected shell and Gateway features. The repository's CI and packaging scripts record the native inputs for each release target.
 - Bun and the iOS or Android native toolchain for development in `pioneer-app`.
 
-## Running the Gateway and clients from source
+## Run Pioneer locally
 
-Set `DATABASE_URL` to your dedicated development database. A repository-root `.env` can supply it for repeat runs. See [Database settings](/configuration/overview#database-settings) for resolution order.
+Clone the repository and work from its root so Cargo picks up the pinned toolchain.
 
 ```bash
-cargo run -p pioneer-gateway
-cargo run -p pioneer-desktop --bin pioneer-app
+git clone https://github.com/pioneerdotai/pioneer.git
+cd pioneer
 ```
 
-Run the commands in separate terminals. For the CLI service and installer development surface, use `cargo run -p pioneer-cli --features dev --bin pioneer-dev -- status`.
+Install the native build dependencies for your platform. For Linux, see the package list in the [release build setup action](https://github.com/pioneerdotai/pioneer/blob/main/.github/actions/release-build-setup/action.yml). Desktop needs the extra libraries listed for the desktop build.
+
+Create a separate PostgreSQL database for development. Install pgvector on the PostgreSQL server and give the development database role permission to apply migrations. For example, if your local PostgreSQL role already has database creation and migration permissions, replace `YOUR_DB_ROLE` with that role:
+
+```bash
+createdb -h 127.0.0.1 -U YOUR_DB_ROLE pioneer_dev
+```
+
+Set `DATABASE_URL` to that database. You can put it in a repository-root `.env` for repeat runs. Replace `YOUR_DB_ROLE` with the role you use to connect and supply credentials if your server requires them.
+
+```dotenv
+DATABASE_URL=postgresql://YOUR_DB_ROLE@127.0.0.1:5432/pioneer_dev
+```
+
+See [Database settings](/configuration/overview#database-settings) for configuration precedence. Run Gateway and Desktop from the same checkout in separate terminals:
+
+```bash
+cargo run --locked -p pioneer-gateway
+```
+
+```bash
+cargo run --locked -p pioneer-desktop --bin pioneer-app
+```
+
+Wait for Gateway to finish startup before connecting Desktop. The development Gateway listens on port `18778` by default. From the same computer, use `127.0.0.1:18778` if you need to enter its address. If Desktop asks for a device code, follow the [device activation flow](/desktop/account-and-collaboration#activate-a-device).
+
+For CLI service and installer development, use `cargo run -p pioneer-cli --features dev --bin pioneer-dev -- status`.
+
+### Mobile development
 
 In `pioneer-app`, use the scripts from `package.json` for native runs and contract generation. The mobile app uses a native development client with a Nitro module. Keep `PIONEER_RUST_ROOT` pointed at the intended Rust checkout when regenerating types. The default is `../pioneer`.
 
@@ -54,11 +82,9 @@ cargo run --locked -p pioneer-postgres-test -- cargo nextest run --locked --work
 
 The runner applies the migrator to its template and creates disposable databases for fixtures. Follow the database and crate-specific `AGENTS.md` rules when changing persistence or client boundaries.
 
-## Pull requests
+## Submit a change
 
-- Keep PRs focused on a single concern
-- Update or add tests for changed behavior
-- If you change the protocol, regenerate schemas and include them in the PR
+Follow [CONTRIBUTING.md](https://github.com/pioneerdotai/pioneer/blob/main/CONTRIBUTING.md) for reporting bugs, discussing features, and opening pull requests.
 
 ## Keep the docs synchronized
 
