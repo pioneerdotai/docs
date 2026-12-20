@@ -85,6 +85,8 @@ Possible outcomes are:
 
 The same approach is used for Codex and managed Claude adapters. Their provider-native events are retained as provider aggregates when the native engine cannot provide exact steps. Recovery events can later improve coverage without changing the meaning of the original observation.
 
+When a [workflow requests a patch](/architecture/workflows/tools#authorize-an-action), the Gateway binds approval to the proposed change. After an interruption, check the original call ID before [continuing from a checkpoint](/architecture/workflows/recovery).
+
 ## File viewer boundary
 
 Clients use patch and thread context to find source files. A markdown link can identify a workspace file and an optional line or column. Mobile and FFI clients ask the gateway for a short-lived `thread/file/view_grant/create` grant, then fetch an authenticated HTTP representation. The gateway resolves the path against the authorized thread and serves a bounded text file. Desktop handles local file targets with its configured OS opener and does not send an arbitrary local desktop path to a remote gateway.

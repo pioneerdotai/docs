@@ -118,6 +118,8 @@ The current semantic timeline surface uses `thread/timeline/page` for top-level 
 
 Collaborative Composer submissions add detached task blocks to that same projection. The shared client must keep the parent message and its task card distinct, update the card from task and timeline notifications, and expose the child conversation for inspection or follow-up without placing it in the normal sidebar tree. When the task reaches a terminal state, the client renders the delivered result in the originating thread and reconciles the card without duplicating the assistant message.
 
+For workflow cards and pending questions, see [how the Gateway projects run state](/architecture/workflows/execution#from-state-to-a-visible-card).
+
 ## Composer planning
 
 Composer helpers live in `crates/client/src/composer`. They convert user-selected attachments, skills, MCP capabilities, model selections, permission mode, and draft state into turn-ready protocol inputs. Use these helpers for capability rejection rows, permission-mode labels, and picker filtering.

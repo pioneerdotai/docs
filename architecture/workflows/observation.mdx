@@ -4,7 +4,7 @@ sidebarTitle: "History and usage"
 description: "Read step inputs, reconnect to journal events, interpret live parts, reconcile usage, and clean up eligible history."
 ---
 
-For an incident, identify the exact run, read its current snapshot, then request the smallest additional view that answers the question. A card summarizes work. A snapshot identifies the current state. The journal orders committed changes. Live output provides temporary detail.
+For an incident, [identify the exact run](/architecture/workflows/overview#identities-and-boundaries), read its current snapshot, then request the smallest additional view that answers the question. A card summarizes work. A snapshot identifies the [current state](/architecture/workflows/execution#run-states). The journal orders committed changes. Live output provides temporary detail.
 
 ## Choose a read
 
@@ -92,9 +92,11 @@ Set `includeUsage=true` on get, wait or result reads. The top-level usage covers
 | `readAtMs`, `mayChange`, `unfinishedAttempts` | Read time, whether the report can change and operations still recorded as started or running. Background processing can appear after success. |
 | `coverage` | Describes available observations. A missing amount is unknown. A mapping or local calculation may have no provider operation. |
 
-The Gateway uses the latest observation revision per operation at the selected read boundary, including the live usage overlay. CLI runtimes may instead expose session or turn counters. `usage.externalUsage.samples` keeps the latest 32 external observations in chronological order across the selected tree. Check `omitted`, `runtime`, `scope`, `baseline` and any `costScope` or `costBasis`.
+The Gateway uses the latest observation revision per operation at the selected read boundary, including the live usage overlay. [CLI runtimes](/architecture/cli-runtime#event-projection) may instead expose session or turn counters. `usage.externalUsage.samples` keeps the latest 32 external observations in chronological order across the selected tree. Check `omitted`, `runtime`, `scope`, `baseline` and any `costScope` or `costBasis`.
 
 External samples have `additive=false`. They contribute to `externalSnapshots` only. When present they can leave `totalTokens` null and financial coverage partial even when provider subtotals are available. Never sum successive session counters. The initiating conversation may have its own costs outside the run.
+
+For Gateway health and diagnostic signals, see [Observability](/architecture/observability#signals-and-labels). Use the run’s usage records when reconciling individual calls and costs.
 
 ## History and filters
 
@@ -111,3 +113,7 @@ Update, cancellation and result permissions are required. Active runs, pending p
 Read `crates/workflows/src/journal.rs`, `wait.rs`, `stream.rs`, `history.rs` and `usage.rs` plus `crates/gateway/src/message/execution_observability/workflow_usage.rs`.
 
 **Implementation test** · [Live reconnects respect checkpoints and permissions](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4972)
+
+## User Guide
+
+[Read a usage report](/workflows/history#understand-a-usage-report) · [Find a missing result](/workflows/troubleshooting#the-run-finished-but-i-cannot-find-the-result)

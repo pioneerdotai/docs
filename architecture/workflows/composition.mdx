@@ -105,7 +105,7 @@ Place this field on the definition. It allows up to three total attempts, with o
 
 | Condition | How to handle it |
 | --- | --- |
-| Transient tool or provider failure, eligible Task timeout, VM start failure or guest exit 75 | May consume the configured retry budget. Check `retryAt`. |
+| Transient tool or provider failure, eligible [Task timeout](/architecture/tasks#retries-locks-and-deliveries), VM start failure or guest exit 75 | May consume the configured retry budget. Check `retryAt`. |
 | Invalid output, denial, quota exhaustion, ordinary script exception or cancellation | Diagnose the specific cause. A larger retry budget alone will not repair it. |
 | Uncertain external outcome | Verify the destination before attempting another write. |
 | Protected action repeated | Each new invocation needs its own approval. |
@@ -115,3 +115,7 @@ Inspect `repetitions` in the summary and `repetition` on step and event records.
 Implementation paths in `crates/workflows/src` are `bundle.rs`, `batch.rs`, `repeat.rs` and `fork.rs`.
 
 **Implementation test** · [Items answered in reverse order preserve their identities](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L3472)
+
+## User Guide
+
+[Describe repeated checks](/workflows/design#process-lists-and-repeated-checks) · [Try a batch review](/workflows/examples#review-a-batch-without-losing-the-order)

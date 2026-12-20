@@ -7,7 +7,7 @@ icon: "play"
 
 You'll turn two facts and one answer into a workshop brief. This example separates planning, saving, and running so you can check each operation. The workflow itself only asks a question and assembles fields. The agent helping you set it up still uses your selected model.
 
-Open a private [thread](/desktop/threads), switch to **Agent**, and choose a model with access to Pioneer workflow tools. Send each message below separately in the same thread. If the agent reports that the tools are unavailable, [check access](/workflows/troubleshooting#the-agent-only-wrote-a-plan) before you continue.
+Open a private [thread](/desktop/threads), switch to **Agent**, and choose a [model with access to Pioneer workflow tools](/providers/overview#choosing-a-provider). Send each message below separately in the same thread. If the agent reports that the tools are unavailable, [check access](/workflows/troubleshooting#the-agent-only-wrote-a-plan) before you continue.
 
 ## 1. Check the design without saving
 
@@ -49,7 +49,7 @@ starting it. Read it back and give me its workflow ID, revision,
 required inputs and step names. Confirm there is no automatic trigger.
 ```
 
-Look for a workflow card or a successful save result with a **workflow ID** and **v1**. There should be no new run yet. If the reply was interrupted, ask the agent to list saved workflows before repeating the request. Creating again can save a second copy.
+Look for a [workflow card or a successful save result](/desktop/tools#verify-the-action) with a [workflow ID and revision](/architecture/workflows/overview#identities-and-boundaries). For a new workflow, expect **v1**. There should be no new run yet. If the reply was interrupted, ask the agent to list saved workflows before repeating the request. Creating again can save a second copy.
 
 ## 3. Start one run
 
@@ -108,3 +108,7 @@ The first result should still be available. Nothing runs again automatically. Ke
 ## Try a change
 
 To add a required date to every brief, [save a new revision](/workflows/versions#edit-an-existing-workflow). To try a process that uses a model, start with [meeting notes](/workflows/examples#turn-meeting-notes-into-a-checked-draft).
+
+## Technical details
+
+[Inspect the Workshop brief graph and its validation plan](/architecture/workflows/definitions#validate-a-complete-graph) · [Trace a second example from prompt to result](/architecture/workflows/walkthrough)

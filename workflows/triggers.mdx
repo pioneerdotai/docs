@@ -11,7 +11,7 @@ A **trigger** starts a new run. A **timer** waits inside an existing run. “Che
 
 1. [Run the saved revision manually](/workflows/runs) with representative data. Confirm the result and all external actions.
 2. Identify what will supply fresh input. A scheduled run receives its configured input again. It won't automatically pick up a newer attachment or read the latest chat.
-3. Check that the Gateway can reach the source while you're away. An unanswered question or approval can leave a run waiting.
+3. Check that [the Gateway can reach the source](/desktop/remote-access#using-the-remote-gateway) while you're away. An unanswered question or approval can leave a run waiting.
 4. Ask for the existing triggers on that workflow ID. Check the revision, time zone and destination before adding another.
 
 A workflow can have several independent triggers. Each has a **schedule ID**, including event subscriptions and webhooks. Keep it with the workflow ID. Each accepted start gets its own **run ID**.
@@ -42,7 +42,7 @@ Read back the trigger ID, pinned revision, input source, time zone,
 missed-start rule and next start in local time.
 ```
 
-Check the returned date and time. A weekly local time and an interval of 168 hours can differ across a clock change. For a limited series, give an end date, time and zone. The last eligible slot at the end time is included. Once finished, the trigger has no next start.
+Check the returned date and time. [A weekly local time and an interval of 168 hours](/tasks/scheduling#time-zones) can differ across a clock change. For a limited series, give an end date, time and zone. The last eligible slot at the end time is included. Once finished, the trigger has no next start.
 
 For missed calendar starts, choose one of these policies.
 
@@ -53,6 +53,8 @@ For missed calendar starts, choose one of these policies.
 To check the saved configuration immediately, ask for **one extra run of the active calendar trigger** and confirmation that its next scheduled time stayed the same. This is a real run and can perform real actions.
 
 ## Start from a task or another workflow
+
+Use a [task dependency](/tasks/automation#dependencies) when one task should wait for another. Use a workflow trigger when a source event should start a separate saved process, such as a failure report.
 
 ```text
 When source workflow SOURCE_ID fails or times out, start the saved
@@ -102,3 +104,7 @@ Publishing a revision leaves existing triggers on their pinned versions. Updatin
 ## Verify the first automatic run
 
 Ask for the trigger history and the run status separately. An occurrence can be skipped or rejected before a run exists. An accepted occurrence can later produce a failed run. Compare its revision, start time, input source and output with your manual test.
+
+## Technical details
+
+[Trigger types and timing](/architecture/workflows/triggers) · [Incoming event and webhook payloads](/architecture/workflows/triggers#payloads)

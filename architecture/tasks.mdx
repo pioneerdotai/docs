@@ -19,7 +19,7 @@ The task record tracks the next scheduled run, retries, the child run that produ
 
 ## Tasks created by workflow steps
 
-Each [workflow agent step](/architecture/workflows/agents) launches a one-shot Task due immediately. It receives the mapped step input with an empty parent context policy. The workflow worker tracks the specific Task occurrence and checks its result against the step schema. The workflow owns the sequence of steps and the overall result.
+Each [workflow agent step](/architecture/workflows/agents) launches a one-shot Task due immediately. It receives the mapped step input with an empty parent context policy. The workflow worker tracks the specific Task occurrence and checks its result against the step schema. The workflow owns the sequence of steps and the overall result. For repeated steps, distinguish [a new loop iteration from a retry](/architecture/workflows/composition#retries-and-iterations).
 
 ## Composer-launched detached work
 
@@ -60,6 +60,8 @@ The scheduler wakes on changes and known deadlines. It admits eligible queued an
 A finish request stops future admission and allows already admitted work, including required review, to complete. Cancel can interrupt work under the configured lifecycle and actor rules. See [Tasks API](/protocol/tasks) for trigger and lifecycle contracts.
 
 A worker-event subscription can follow a worker's pending candidate through `review_required`. The monitor run reads the exact candidate from the event and checks whether it is still pending. A revision turn can produce a new candidate, which can generate another `review_required` event. Keep the candidate ID with the decision. The bundled orchestrator uses this path to review worker results. Its instructions are in `resources/skills/pioneer/orchestrator`. The subscription tests in `crates/tasks/src/tests_subscriptions.rs` cover replay of late candidates and revisions. The Gateway task event fanout tests cover resuming from the durable event cursor.
+
+A [workflow event subscription](/architecture/workflows/triggers#event-subscriptions) can use Task review and run events to start a saved procedure. Inspect the resulting workflow run separately from its source Task.
 
 ## Executors
 

@@ -66,14 +66,14 @@ Example queries include `product` for branching, `input` for grouped questions, 
 
 ## Scope, access and command identity
 
-The adapter creates `WorkflowService` with an authenticated `Host`, `Origin` and allowed operations. The agent adapter requires a live turn. Workspace, root conversation and acting principal come from the server. The service authorizes reads, mutations, receipt replay and subsequent pages against current access.
+The adapter creates `WorkflowService` with an [authenticated `Host`](/architecture/identity-and-authorization#workspace-and-thread-access), `Origin` and allowed operations. The agent adapter requires a live turn. Workspace, root conversation and acting principal come from the server. The service authorizes reads, mutations, receipt replay and subsequent pages against current access.
 
 | Capability boundary | Examples |
 | --- | --- |
 | Task creation and scheduling | Create, update, run, fork and schedule mutations. A fork also needs result access. |
 | Result reading | Discovery and run reads. Sensitive details such as state, input, usage and streaming require result access. Linked Tasks have their own checks. |
 | Task control | Pause and resume use schedule management authorization. Cancellation checks the cancellation action. |
-| Other resources | Artifact permissions, available program tools, network policy and credential scopes are checked separately. Cleanup requires update, cancellation and result access. |
+| Other resources | Artifact permissions, available program tools, [network policy](/architecture/permissions#filesystem-network-and-process-enforcement) and credential scopes are checked separately. Cleanup requires update, cancellation and result access. |
 
 The receipt key is scoped to the workspace, root and principal plus `requestId`. The signature includes the operation name and arguments with object keys sorted. Use a fresh ID per logical change across operations. If a reply is lost, retry the same operation with identical arguments and ID. A changed request using that ID produces `request_conflict`. Check the previous receipt before submitting an independent operation.
 
@@ -123,6 +123,10 @@ Trace a proposed change through the public contract and the existing run lifecyc
 4. Check output visibility. Include status, diagnostics, usage and authorization on a fresh read and on reconnect. Keep sensitive data out of cards and public errors.
 5. Update [the example graphs](https://github.com/pioneerdotai/pioneer/tree/main/crates/workflows/examples) and the [workflow skill](https://github.com/pioneerdotai/pioneer/tree/main/resources/skills/pioneer/workflows) alongside the user-facing instructions.
 
-The command schema is in `crates/workflows/src/contract.rs`. The adapter in `crates/gateway/src/task_tools/workflows.rs` selects available operations. For conversational instructions see [the Workflow User Guide](/workflows/overview) and [troubleshooting](/workflows/troubleshooting).
+The command schema is in `crates/workflows/src/contract.rs`. The adapter in `crates/gateway/src/task_tools/workflows.rs` selects available operations.
 
 **Implementation test** · [Command validation rejects ambiguous recovery selectors](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L5031)
+
+## User Guide
+
+[Check what the agent saved](/workflows/overview#what-to-check-in-the-thread) · [Troubleshoot a workflow](/workflows/troubleshooting)

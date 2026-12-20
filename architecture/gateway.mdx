@@ -125,6 +125,8 @@ Gateway starts domain owners for task scheduling, recovery, delivery, terminal e
 
 Each owner reloads durable eligibility before claiming work. Task monitor occurrences and scoped workspace notifications derive from committed state. See [Persistence Layer](/architecture/persistence) for how signals, database classes and ownership interact.
 
+The [workflow worker](/architecture/workflows/execution#one-worker-pass) watches workflow changes, Task lifecycle signals and deadlines. It can resume a saved run after the initiating turn ends.
+
 ## Local and remote deployment
 
 The gateway can run on the same machine as the desktop app or on a remote server. In both setups, tools, MCP servers, skill dependency checks, provider calls, CLI runtime binaries, keystore access, storage, and task execution happen on the gateway host. If a desktop or mobile app connects to a remote gateway, installing a command or file only on the client machine does not make it available to tools running on the remote gateway.

@@ -89,13 +89,13 @@ Omit `launch` to inherit the initiating launch settings. A revision stores the a
 }
 ```
 
-For a CLI, `providerId` identifies the configured runtime instance. A saved execution profile can be selected with `{"kind":"exact","id":"PROFILE_ID"}` in `launch.profile`. To request model defaults, set `useDefaultReasoning=true` and omit `reasoning`. Omitting both follows Task inheritance. Optional `skillIds`, `mcpServerIds` and `permissionProfile` must be admitted by the same launch policy. If resolution fails, inspect the affected step and refresh the catalogs before changing executors.
+For a CLI, `providerId` identifies the [configured runtime instance](/architecture/cli-runtime#settings-and-model-selection). A saved execution profile can be selected with `{"kind":"exact","id":"PROFILE_ID"}` in `launch.profile`. To request model defaults, set `useDefaultReasoning=true` and omit `reasoning`. Omitting both follows Task inheritance. Optional [`skillIds`](/architecture/skills#turn-resolution), [`mcpServerIds`](/architecture/mcp#policy-and-tool-materialization) and [`permissionProfile`](/architecture/permissions#tasks-and-subagents) must be admitted by the same launch policy. If resolution fails, inspect the affected step and refresh the catalogs before changing executors.
 
 ## What the Gateway commits
 
-The Gateway prepares normal Task creation parameters and authorization through the agent action adapter. The private ticket carries resolved launch information, creator and root identity, grant and admission information, and source revision and fingerprint. The tool response excludes this ticket. Creation and scheduling privileges are required.
+The Gateway prepares normal Task creation parameters and authorization through the [agent action adapter](/architecture/agent-domain#admission-and-revalidation). The private ticket carries resolved launch information, creator and root identity, grant and admission information, and source revision and fingerprint. The tool response excludes this ticket. Creation and scheduling privileges are required.
 
-The worker persists a claim before launch. The adapter creates a `scheduled_at` Task due immediately with a unique `pioneer.workflow.` marker. It uses delivery mode `None`. The workflow consumes the result through its binding. The ordinary Task scheduler, execution policies, approvals and review lifecycle still apply. The Task is independent of the lifetime of the agent's foreground reply.
+The worker persists a claim before launch. The adapter creates a `scheduled_at` Task due immediately with a unique `pioneer.workflow.` marker. It uses delivery mode `None`. The workflow consumes the result through its binding. The ordinary Task scheduler, execution policies, approvals and [review lifecycle](/architecture/tasks#parent-review-and-revision-state) still apply. The Task is independent of the lifetime of the agent's foreground reply.
 
 ## Two result checks
 
@@ -113,3 +113,7 @@ A succeeded Task can produce `output_schema_failed` at the workflow boundary. Lo
 The adapter lives in `crates/gateway/src/task_tools/workflows.rs`. Read `crates/workflows/src/task.rs` for the ticket and template and `worker.rs` for `observe`, reconciliation and occurrence binding.
 
 **Implementation test** · [The Gateway builds a one-shot Task from explicit input](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/gateway/src/task_tools/workflows.rs#L776)
+
+## User Guide
+
+[Choose an agent for a step](/workflows/design#pick-an-agent-or-a-decision-model) · [Pass notes between two agents](/workflows/examples#turn-meeting-notes-into-a-checked-draft)

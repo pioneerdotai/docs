@@ -5,11 +5,11 @@ description: "Copy prompts for meeting follow-ups, support triage, batch review,
 icon: "lightbulb"
 ---
 
-Use a private **Agent** thread and the fictional inputs below. Each example starts with an unsaved design. If the name already exists, ask for its ID and compare the steps before creating anything. Send the second message only after you have reviewed the design.
+Use a private **Agent** thread and the fictional inputs below. Each example starts with an unsaved design. If you want to adapt one, [compare what each step can do](/architecture/workflows/overview#which-part-does-the-work). If the name already exists, ask for its ID and compare the steps before creating anything. Send the second message only after you have reviewed the design.
 
 ## Turn meeting notes into a checked draft
 
-**Use this when** you want a repeatable handoff from extraction to writing. The second agent needs the first agent's findings and the original evidence.
+**Use this when** you want a repeatable handoff from extraction to writing. [The second agent](/architecture/workflows/agents#empty-parent-context) needs the first agent's findings and the original evidence.
 
 ```text
 Design a Pioneer workflow called Meeting follow-up. Require notes as
@@ -35,7 +35,7 @@ both the extractor's actions and the final draft from the run.
 
 ## Route a support request
 
-**Use this when** the next step depends on the meaning of a message. This example requires an available Decision model. Test routing before connecting a customer system.
+**Use this when** the next step depends on the meaning of a message. This example requires [an available Decision model](/providers/overview#choosing-a-provider). Test routing before connecting a customer system.
 
 ```text
 Design a workflow called Support triage. Take a customer message
@@ -108,8 +108,12 @@ Save and start one run with title "June bulletin". Give me the
 run ID, current status and wake time, then return immediately.
 ```
 
-**Check the result.** Look for the wake time. Once the question appears, choose **Rework**. Ask for the stored result using the same run ID. It should contain “June bulletin” and “Rework.” You have provided a value to the workflow. You haven't authorized publication or created a repeating trigger.
+**Check the result.** Look for [the wake time](/architecture/workflows/triggers#waiting-inside-a-run). Once the question appears, choose **Rework**. Ask for the stored result using the same run ID. It should contain “June bulletin” and “Rework.” You have provided a value to the workflow. You haven't authorized publication or created a repeating trigger.
 
 ## Adapt an example for real work
 
 Replace the sample input first. Keep external writes disabled until you have checked a real result. If you want to add a write later, [save it as a new revision](/workflows/versions), require approval of the exact change and test one run manually before [enabling a trigger](/workflows/triggers).
+
+## Technical details
+
+[Trace an incident review](/architecture/workflows/walkthrough) · [Inspect a classifier request](/architecture/workflows/decisions#a-complete-classification-request) · [Compare batch inputs and outputs](/architecture/workflows/composition#publish-related-definitions-together)

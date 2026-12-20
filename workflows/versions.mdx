@@ -9,7 +9,7 @@ Choose what should change before you ask the agent to act.
 
 | What changed | Operation | What stays the same |
 | --- | --- | --- |
-| Today's input | Start a new run | Workflow ID and revision |
+| Today's input | Start a new run | [Workflow ID and revision](/workflows/overview#what-pioneer-saves) |
 | The instructions or step order | Edit the saved workflow | Workflow ID and existing runs |
 | You want to experiment independently | Clone a revision | Original workflow and its history |
 | You answered a question or lifted a pause | Resume | Run ID |
@@ -48,7 +48,7 @@ If someone edited the workflow in the meantime, ask for a comparison of the two 
 - **Try a copy.** “Clone v2 as an independent workflow. Give me the new ID and verify its child references. Do not run it or add triggers.”
 - **Restore.** “Read v2, compare it with the latest revision and propose restoring its behavior as a new revision of the same workflow. Verify the dependencies and show me the changes before saving.”
 
-To move a workflow, ask for an export of the selected revision with its dependencies. Review the instructions, literal data and scripts for sensitive material before sharing. Validate the package at the destination, resolve missing models, tools, artifacts and credentials, then import it as a new workflow. Configure triggers separately.
+To move a workflow, ask for an export of the selected revision with its dependencies. Review the instructions, literal data and scripts for sensitive material before sharing. Validate the package at the destination, resolve missing models, tools, [artifacts](/desktop/artifacts#reuse-artifacts) and credentials, then import it as a new workflow. Configure triggers separately.
 
 ## Continue from a checkpoint
 
@@ -87,3 +87,7 @@ If an earlier step may already have sent a message or changed a record, inspect 
 Ask for active runs, triggers and pinned dependencies first. Pause or finish any unwanted triggers explicitly. Archiving blocks new direct starts and preserves versions and history. It does not cancel active runs. To restore, ask the agent to find the archived workflow by ID, restore it, and verify resources and triggers before starting again.
 
 [Removing run history](/workflows/history#remove-run-history) is a separate operation.
+
+## Technical details
+
+[Revision and dependency changes](/architecture/workflows/definitions#edit-compare-and-restore) · [Which checkpoints can be reused](/architecture/workflows/recovery#what-makes-a-checkpoint-reusable)

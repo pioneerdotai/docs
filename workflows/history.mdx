@@ -29,9 +29,9 @@ questions and review count. Compare those with the final result.
 If state is unavailable, explain why without filling in missing values.
 ```
 
-State is omitted from ordinary result reads. Asking for an earlier step's output with state returns the run's **current committed state**. It does not reconstruct state at that earlier moment. Parallel changes still waiting for a successful join are excluded.
+State is omitted from ordinary result reads. Asking for an earlier step's output with state returns the run's **current committed state**. It does not reconstruct state at that earlier moment. Parallel changes still waiting for a [successful join](/architecture/workflows/data#what-becomes-visible-after-a-join) are excluded.
 
-For a timeline, ask for the recorded events in order, including pauses, retries and decisions. After a disconnect, ask the agent to refresh the current step record and check for gaps. Live agent text, tool progress and script progress can be partial. Verify important claims against the recorded result.
+For a timeline, ask for the [recorded events](/architecture/workflows/observation#reconnect-to-the-journal) in order, including pauses, retries and decisions. After a disconnect, ask the agent to refresh the current step record and check for gaps. Live agent text, tool progress and script progress can be partial. Verify important claims against the recorded result.
 
 ## Find runs and count outcomes
 
@@ -69,10 +69,14 @@ Background operations can add usage after a successful result. If the amount loo
 
 ## Remove run history
 
-First ask for a **read-only list** of the runs you intend to remove. Check IDs and creation times, export any needed results, and look for dependent continuations. If you only want to stop new work, [manage triggers](/workflows/triggers) or [archive the workflow](/workflows/versions#archive-or-restore).
+First ask for a **read-only list** of the runs you intend to remove. Check IDs and creation times, ask for [a file containing any results you need](/desktop/artifacts#agent-created-files), and look for dependent continuations. If you only want to stop new work, [manage triggers](/workflows/triggers) or [archive the workflow](/workflows/versions#archive-or-restore).
 
 <Warning>
 Removing an eligible run deletes its saved snapshots and journal entries. Messages, task records, accounting, trigger history, command receipts and workflow revisions remain. This is not a way to erase every copy of a document or secret.
 </Warning>
 
 To remove one run, explicitly identify the workflow and run ID. For a date-based cleanup, give an exclusive creation cutoff with a time zone. Cleanup runs in batches. Ask which records were removed, protected or remain. Active runs, pending requests and sources of existing continuations are protected.
+
+## Technical details
+
+[Run and step queries](/architecture/workflows/observation#choose-a-read) · [How usage totals are calculated](/architecture/workflows/observation#usage-and-costs)

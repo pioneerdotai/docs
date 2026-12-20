@@ -88,7 +88,7 @@ Wait for the next pause with `stopReason=per_step` or the final outcome. Use `pe
 | Reply lost after a command committed | Reauthorize and read the matching receipt using the original request ID and identical arguments. |
 | Task created before its binding was saved | Reconcile by creator, originating turn and unique dispatch marker. Verify scope and pin a single occurrence. |
 | Task visible before its first occurrence | Keep observing. Do not create a replacement. Multiple candidates require reconciliation. |
-| Patch may have been applied | Consult patch history by call ID. An absent confirmation can leave an unknown outcome. |
+| Patch may have been applied | Consult [patch history](/architecture/patch-history#recovery-and-uncertain-outcomes) by call ID. An absent confirmation can leave an unknown outcome. |
 | Guest or tool result lost after dispatch | Preserve the uncertainty. A new call could repeat an effect. |
 | Card delivery interrupted | Republish the pending version. A stale acknowledgement cannot clear a newer update. |
 
@@ -96,8 +96,12 @@ A dispatch claim proves intent. It cannot prove a remote service completed a wri
 
 ## From state to a visible card
 
-Manual runs have individual progress cards. Automatic activity updates the workflow's card per trigger. The Gateway emits ordered Turn events, acknowledges card publication by version and lets the client projection catch up. Prompts, full results and private grants stay outside these summaries. Pending questionnaires use their own projection. Read the stored run when a client reconnects or a card lacks detail.
+Manual runs have individual progress cards. Automatic activity updates the workflow's card per trigger. The Gateway emits ordered Turn events, acknowledges card publication by version and lets the [client projection](/architecture/clients#timeline-projection) catch up. Prompts, full results and private grants stay outside these summaries. Pending questionnaires use their own projection. Read the stored run when a client reconnects or a card lacks detail.
 
 Follow `crates/workflows/src/worker.rs`, `execution.rs` and `journal.rs`, `crates/crud-workflows/src/lib.rs` and `crates/migration/src/m20261215_000021_workflows.rs`. See also [persistence](/architecture/persistence) and [Gateway architecture](/architecture/gateway).
 
 **Implementation test** · [A nested pause holds the parent and preserves the frame](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L5134)
+
+## User Guide
+
+[Pause, resume or cancel a run](/workflows/runs#pause-resume-or-cancel) · [Investigate a stalled run](/workflows/troubleshooting#the-run-looks-stuck)

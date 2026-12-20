@@ -10,6 +10,8 @@ One task is enough for a straightforward report. When parts have different input
 
 For a volunteer update, one worker could read meeting notes and extract decisions, while another checks dates against a calendar it can access. The parent assistant then compares the results and drafts the update. Ask it to flag disagreements for you and keep the draft in Pioneer until you review it.
 
+To repeat the same handoff for each meeting, [save the extraction and review steps as a workflow](/workflows/examples#turn-meeting-notes-into-a-checked-draft).
+
 ## Review and revision loops
 
 When creating a worker, ask for review before the result is used. Say what counts as a complete result. For example, require one source per reported date and a separate list of uncertain entries.
@@ -21,6 +23,8 @@ Open the proposed result from the task card or child conversation. If the contro
 A dependency says one task should wait for another. For example, tell the draft task to start after the date check succeeds. Say whether a failed or incomplete check should stop the draft or be reported for review. Ask Pioneer to confirm the saved dependency. A sentence in a task's instructions alone may not configure when it starts.
 
 Retry a transient problem such as a timeout only after checking whether the previous attempt completed the action. This matters when an integration creates or sends something.
+
+A task event can also [start a saved workflow](/workflows/triggers#start-from-a-task-or-another-workflow). For example, a failed task can start an incident review.
 
 ## Write locks
 

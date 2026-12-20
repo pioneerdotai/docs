@@ -51,8 +51,8 @@ An execution should pass `["Dana","Priya","Dana"]` between two fresh VMs and fin
 
 ## Invocation lifecycle
 
-1. **Prepare.** The worker selects the mapped argument and checks the schema. The Gateway takes the execution security snapshot, joins the runtime supervisor and waits for startup recovery.
-2. **Provision.** Workflows and Apps share the private MicroSandbox installation and pinned runtime images. The Gateway prepares the selected image, binds permitted credentials and derives network policy. A new VM receives one vCPU and 512 MiB of memory. Host directories are not mounted.
+1. **Prepare.** The worker selects the mapped argument and checks the schema. The Gateway takes the [execution security snapshot](/architecture/permissions#execution-security-snapshot), joins the runtime supervisor and waits for startup recovery.
+2. **Provision.** Workflows and Apps share the [private MicroSandbox installation](/architecture/apps/runtime#guest-environment) and pinned runtime images. The Gateway prepares the selected image, binds permitted credentials and derives network policy. A new VM receives one vCPU and 512 MiB of memory. Host directories are not mounted.
 3. **Execute.** The guest receives serialized source, JSON input and authorized temporary routes through the execution payload. Within a loop, `PIONEER_WORKFLOW_ITERATION` identifies the iteration. `PIONEER_WORKFLOW_ATTEMPT` identifies the technical attempt. Counts start at one.
 4. **Report.** In a step without secrets, `emit({"progress":50})` sends a JSON value of up to 4096 bytes as a live `custom` part. Ordinary stdout and stderr are excluded from the recorded result. Use the language's return contract to provide the final JSON.
 5. **Tear down.** The Gateway closes credential routes and removes the VM on success, failure and cancellation. If removal fails it retries cleanup. A cancelled step still needs teardown. After shutdown, startup recovery clears abandoned workflow VMs before new work enters the runtime.
@@ -60,7 +60,7 @@ An execution should pass `["Dana","Priya","Dana"]` between two fresh VMs and fin
 
 ## Files and artifacts
 
-Use `artifact_read` to retrieve an authorized version. Verify `base64` and `truncated` before interpreting `content`. For text you can return a new object with `displayName` and `content`, then pass it to `artifact_create`. Make any required review explicit on that tool step. A path on the host does not make the file available inside the VM.
+Use `artifact_read` to retrieve an [authorized version](/architecture/artifacts#identity-and-versions). Verify `base64` and `truncated` before interpreting `content`. For text you can return a new object with `displayName` and `content`, then pass it to `artifact_create`. Make any required review explicit on that tool step. A path on the host does not make the file available inside the VM.
 
 This Python fragment deliberately rejects incomplete or encoded content. It assumes the previous step returned the artifact read envelope.
 
@@ -86,3 +86,7 @@ A VM startup problem or guest exit code 75 can use a configured technical retry.
 Inspect `crates/workflows/src/script.rs` and `program.rs`, plus `crates/gateway/src/message/apps/runtime/workflow.rs` and the adjacent guest, provisioning and credential modules. Repository examples include `manifest.json`, `group-issues.json` and `github.json` under `crates/workflows/examples`.
 
 **Implementation test** · [Guest execution returns a value and releases the VM](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/gateway/src/message/apps/runtime/workflow.rs#L240)
+
+## User Guide
+
+[Plan a script and its credentials](/workflows/design#check-tools-scripts-and-credentials) · [Diagnose an unavailable runtime](/workflows/troubleshooting#a-model-tool-or-script-is-unavailable)

@@ -70,6 +70,8 @@ An `artifact_id` identifies the logical file. A `version_id` identifies a concre
 
 Artifacts can be soft deleted and restored. Deleting an artifact changes its status; blob GC is separate and must respect grace periods and active references.
 
+A [workflow definition](/architecture/workflows/definitions#document-contract) can reference an immutable artifact version. [Workflow tool steps](/architecture/workflows/tools#discover-the-actual-operation) can read versioned input and save new artifacts.
+
 ## Ingestion
 
 All ingestion flows go through `ArtifactService`.

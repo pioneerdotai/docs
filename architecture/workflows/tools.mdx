@@ -4,7 +4,7 @@ sidebarTitle: "Tools and approvals"
 description: "Bind a specific operation to mapped arguments, collect structured answers, and verify a protected action before dispatch."
 ---
 
-There are three different tool surfaces. The planning agent manages the workflow with [workflow commands](/architecture/workflows/commands). An agent inside the graph uses tools admitted for its Task. A `tool` node directly invokes one versioned program tool with a JSON argument object. A tool available to the planning agent may be absent from the last two surfaces.
+There are three different tool surfaces. The planning agent manages the workflow with [workflow commands](/architecture/workflows/commands). An agent inside the graph uses [tools admitted for its Task](/architecture/tools#permission-evaluation). A `tool` node directly invokes one versioned program tool with a JSON argument object. A tool available to the planning agent may be absent from the last two surfaces.
 
 ## Discover the actual operation
 
@@ -42,7 +42,7 @@ This validation example maps two fields to a tool contract. A real execution wou
 }
 ```
 
-The node selects the tool. A preceding mapping or its own `inputMapping` computes the arguments. The Gateway checks the operation against current authorization and the pinned contract. If a tool version changes, review its schemas and publish a compatible revision before running again.
+The node selects the tool. A preceding mapping or its own `inputMapping` computes the arguments. The Gateway checks the operation against [current authorization](/architecture/permissions#evaluation-flow) and the pinned contract. If a tool version changes, review its schemas and publish a compatible revision before running again.
 
 ## Questions are typed data
 
@@ -88,10 +88,14 @@ Only a human can approve a protected invocation through the card. An answer of �
 
 The action binds the run, revision, step path, tool ID, tool version and exact arguments. Repeated invocations also distinguish the particular call. A changed argument or fresh protected attempt requires its own decision. A human decision still leaves normal access checks in force.
 
-For a patch, the Gateway adds missing base-version guards before presenting the change. It rechecks the approved operation, file access, locks and base version at execution. If the file changed, inspect a fresh proposal. After an interruption the original call ID can identify an applied patch. An uncertain result becomes `outcome_unknown`. Check the destination before any further write.
+For a patch, the Gateway adds missing base-version guards before presenting the change. It rechecks the approved operation, [file access, locks and base version](/architecture/patch-history#mutation-pipeline) at execution. If the file changed, inspect a fresh proposal. After an interruption the original call ID can identify an applied patch. An uncertain result becomes `outcome_unknown`. Check the destination before any further write.
 
 A decline records a decision. A declined run has `status=declined` and `stopReason=declined` with no failure path. Independent active work and decisions can finish. If another branch fails, the overall failure can take precedence while the declined step retains its own outcome. Completed writes remain in effect.
 
 Read `crates/workflows/src/program.rs` and `suspension.rs`, `crates/gateway/src/message/workflows.rs` and `crates/gateway/src/message/program_tools/workflow_patch.rs`.
 
 **Implementation test** · [A patch can be reconciled without applying it twice](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2510)
+
+## User Guide
+
+[Answer a question](/workflows/runs#answer-a-question) · [Review a proposed action](/workflows/runs#review-an-action)

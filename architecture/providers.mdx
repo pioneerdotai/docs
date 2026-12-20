@@ -61,7 +61,7 @@ CLI-backed runtimes such as Codex CLI are excluded from this crate. They are pro
 
 ## Decision models
 
-A [workflow classifier](/architecture/workflows/decisions) selects a model for the Decision operation. The provider layer combines native capability evidence and compatible structured Chat models for the current connection. The Gateway pins the protocol at admission. Provider adapters decode the answers and report operation-specific usage.
+A [workflow classifier](/architecture/workflows/decisions) selects a model for the Decision operation. The provider layer combines native capability evidence and compatible structured Chat models for the current connection. The Gateway pins the protocol at admission. Provider adapters decode the answers and report operation-specific usage. A [conditional block](/architecture/workflows/branches#conditional-work) can route work based on the validated answers.
 
 ## Request shape
 

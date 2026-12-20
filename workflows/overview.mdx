@@ -56,7 +56,7 @@ If several entries match, choose by ID. If the list is empty, confirm the accoun
 - **An accepted run** has a run ID. It can still be waiting for a model, a timer, an answer, or approval.
 - **A completed run** has a final status. Ask for the recorded output and compare it with your acceptance criteria. A successful run can still produce a draft you want to improve.
 
-The Gateway executes work after you leave the thread. Keep it running if work should continue. A local Gateway on a sleeping laptop cannot process the next step until it is available again.
+The Gateway executes work after you leave the thread. If you use a [remote Gateway](/desktop/remote-access#using-the-remote-gateway), reconnect to the same host to follow the run. Keep it running if work should continue. A local Gateway on a sleeping laptop cannot process the next step until it is available again.
 
 ### Verify the agent’s actions
 
@@ -85,3 +85,7 @@ you cannot verify. Do not create, change or start anything.
 - [Follow and control a run](/workflows/runs) or [set up automatic starts](/workflows/triggers).
 - [Change a version or continue from a checkpoint](/workflows/versions).
 - [Inspect results, costs and history](/workflows/history) or [diagnose a problem](/workflows/troubleshooting).
+
+## Technical details
+
+[How the engine works](/architecture/workflows/overview) · [Workflow commands and receipts](/architecture/workflows/commands#scope-access-and-command-identity)

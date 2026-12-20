@@ -32,7 +32,7 @@ Use a [pinned child workflow](/architecture/workflows/composition#publish-relate
 }
 ```
 
-Both agents receive the same input unless each selects a local mapping. With default agent results the next stage receives `{"dates":{"text":"…"},"owners":{"text":"…"}}`. A later mapping can read `{"step":"owners","path":"text"}` directly. Parallel admission permits independent work. Available resources, approval and Task policies can still limit concurrency.
+Both agents receive the same input unless each selects a local mapping. With default agent results the next stage receives `{"dates":{"text":"…"},"owners":{"text":"…"}}`. A later mapping can read `{"step":"owners","path":"text"}` directly. Parallel admission permits independent work. Available resources, approval and [Task policies](/architecture/tasks#retries-locks-and-deliveries) can still limit concurrency.
 
 On a failure the worker stops admitting further work for that block. Already accepted work can finish. Results are checkpointed independently. If several branches fail, definition order determines the primary error. Inspect each step before retrying a block with external writes. Avoid concurrent edits to the same file.
 
@@ -128,3 +128,7 @@ A matching `tripwire` stops with its own status. Inspect the cause, including `s
 See `crates/workflows/src/graph.rs` for allowed nesting, `predicate.rs` for exact operator behavior, and `worker.rs` for branch completion and error selection.
 
 **Implementation test** · [An in-flight failure remains visible after a sibling declines](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2375)
+
+## User Guide
+
+[Describe the routing rules](/workflows/design#choose-how-the-work-proceeds) · [Diagnose overlapping branches](/workflows/troubleshooting#more-than-one-branch-ran)

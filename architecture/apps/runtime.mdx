@@ -26,6 +26,8 @@ Gateway selects an image for `node`, `python`, `native`, or `wasm` from its comm
 
 Gateway reserves memory and storage capacity before launching the sandbox. It accounts for SDK image and root-disk preparation and the existing contents of the App data directory. It applies the runtime's network policy with public egress and an explicit host TCP allowance for the Gateway port.
 
+[Workflow code steps](/architecture/workflows/code#invocation-lifecycle) share the runtime installation and images. Each invocation gets a fresh VM and completes teardown before the worker records its result.
+
 ## Startup and readiness
 
 1. Gateway admits startup after checking the package revision, lifecycle state, platform, and capacity. It prepares the private Microsandbox runtime and digest-pinned image when needed.

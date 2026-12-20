@@ -17,7 +17,7 @@ The graph moves JSON values. At the start of a run the first step receives the s
 | `systemContext` | Read-only facts provided by Pioneer | Trigger kind, attempt, runtime and time |
 | `state` | Working value initialized from `initialState`, default `{}` | An array of accepted reviews |
 
-Supply `inputData`, `requestContext` and `initialState` alongside each other on a run. A new run starts with its own values. For cross-run data, read a saved artifact or another authorized source explicitly. A caller-provided field called `principal` or `permissions` cannot change a grant.
+Supply `inputData`, `requestContext` and `initialState` alongside each other on a run. A new run starts with its own values. For cross-run data, read [a saved artifact](/architecture/artifacts#identity-and-versions) or another authorized source explicitly. A caller-provided field called `principal` or `permissions` cannot change a grant.
 
 ## Mapping syntax
 
@@ -128,3 +128,7 @@ Use `includeState=true` on a run or result read. Optionally select top-level key
 Source paths under `crates/workflows/src` include `context.rs` for state and observations, `graph.rs` for mappings, `predicate.rs` for comparisons and `batch.rs` for joins.
 
 **Implementation test** · [Branch selection precedes field lookup](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4658)
+
+## User Guide
+
+[Specify what each step can see](/workflows/design#decide-what-each-step-can-see) · [Check state during a run](/workflows/history#check-state-and-progress)

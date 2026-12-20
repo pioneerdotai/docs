@@ -65,7 +65,7 @@ For an [artifact](/desktop/artifacts), identify the file and version. Ask the ag
 | “Check dates and owners independently.” | Parallel branches receive their own inputs. The following step can combine the results after all required branches succeed. |
 | “Run a check for each rule that matches.” | A conditional evaluates each branch independently. Multiple branches can run. If none match, the block returns an empty object. |
 | “Ask me which address to use.” | An input step waits for a typed answer or a choice. |
-| “Read this artifact with the available tool.” | A tool step calls a specific operation. Check its inputs, permissions and effects. |
+| “Read this artifact with the available tool.” | [A tool step](/desktop/tools#verify-the-action) calls a specific operation. Check its inputs, [permissions and effects](/getting-started/permissions#what-a-prompt-looks-like). |
 | “Wait ten minutes, then check again.” | A relative timer waits inside this run. An absolute timer can wait until a particular date and time. |
 | “If the report is already complete, return it now.” | An early finish (`bail`) ends the whole workflow successfully with a valid result. |
 | “Stop the workflow if the report contains sensitive data.” | A guard (`tripwire`) stops the run with a reason when its condition matches. |
@@ -74,9 +74,9 @@ To choose exactly one branch, give mutually exclusive rules and a fallback. For 
 
 ## Pick an agent or a Decision model
 
-Unless you specify a launch choice, an agent step normally inherits its launch settings. If a particular model, identity, skill, or tool matters, ask the agent to check the options available to that step. A role name such as “auditor” describes the job and grants no permissions.
+Unless you specify a launch choice, an agent step normally inherits its [launch settings](/architecture/workflows/agents#select-a-model). If a particular model, identity, [skill](/skills/overview#selecting-skills-in-a-thread), or tool matters, ask the agent to check the options available to that step. A role name such as “auditor” describes the job and grants no permissions.
 
-A **classifier** asks a Decision model for a category, score, or probability. You can group related questions in a single call. A later rule decides what happens. A model can refuse one question and answer the others. A refusal needs its own path.
+A **classifier** asks a [Decision model for a category, score, or probability](/architecture/workflows/decisions#question-and-answer-contracts). You can group related questions in a single call. A later rule decides what happens. A model can refuse one question and answer the others. A refusal needs its own path.
 
 ```text
 List the Decision models available to this workflow that support
@@ -100,9 +100,11 @@ Parallel branches cannot rely on each other's pending state changes. At a succes
 
 Ask which operations the workflow can actually call. An agent's tools and the tools available as direct workflow steps can differ. Identify each read, write and external destination. Require a human decision for each sensitive action. [Review an approval](/workflows/runs#review-an-action).
 
-For a calculation or transformation that needs code, ask the agent to verify that the Gateway supports a sandboxed Python or Node.js step. Each step runs in a fresh MicroSandbox. Pass the JSON result to the next step or explicitly save an artifact. Files and installed packages do not carry over. Validation can catch syntax errors without proving the script will run successfully.
+For a calculation or transformation that needs code, ask the agent to verify that the Gateway supports a sandboxed Python or Node.js step. Each step runs in a [fresh MicroSandbox](/architecture/workflows/code#invocation-lifecycle). Pass the JSON result to the next step or explicitly save an artifact. Files and installed packages do not carry over. Validation can catch syntax errors without proving the script will run successfully.
 
 Use Pioneer's secure request form for credentials. Keep passwords and tokens out of chat, saved instructions, state, logs and outputs. Share a [private webhook address](/workflows/triggers#accept-a-webhook) only with the intended sender. Review the destination, method and permitted path. Ask the agent to stop if a credential or sandbox is unavailable.
+
+If a step relies on an [MCP server](/mcp/overview#workspace-scope), ask the agent to check that the step can use the required operation in the target workspace.
 
 ## Review the draft
 
@@ -114,3 +116,7 @@ model selections and the final output fields. Make no changes yet.
 ```
 
 Validation does not execute the steps. After reviewing the result, ask to save without starting. Use [a paused or step-by-step run](/workflows/runs#start-under-your-control) to examine the first real execution.
+
+## Technical details
+
+[Step inputs and state](/architecture/workflows/data) · [Branch rules](/architecture/workflows/branches) · [Loops and child workflows](/architecture/workflows/composition)

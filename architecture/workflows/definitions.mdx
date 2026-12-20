@@ -74,13 +74,13 @@ Validation creates no run and presents no question. Remove `owner` from the samp
 | `requestContextSchema` and `stateSchema` | Optional constraints on run context and state. Individual steps can add entry checks. |
 | `retryConfig` | Additional attempts and delay policy for eligible failures. [Retry rules](/architecture/workflows/composition#retries-and-iterations) |
 
-For a large document, pass `definitionRef` with an immutable `artifactId` and `versionId` instead of inline `definition`. A local file path cannot substitute for that pair. For a graph with new dependencies, use [a bundle](/architecture/workflows/composition#publish-related-definitions-together). Choose a single source per request.
+For a large document, pass `definitionRef` with an [immutable `artifactId` and `versionId`](/architecture/artifacts#identity-and-versions) instead of inline `definition`. A local file path cannot substitute for that pair. For a graph with new dependencies, use [a bundle](/architecture/workflows/composition#publish-related-definitions-together). Choose a single source per request.
 
 ## What compilation checks
 
 1. Parse the document and check the version, node forms, IDs, nesting and required fields. `workflow_catalog` with `kind=schema` exposes the current `definitionSchema`.
 2. Track available symbols in graph order. Compile field references and templates against earlier outputs. A branch cannot read an unfinished sibling. Build the joined output shape before compiling later steps.
-3. Resolve child dependencies, classifier references, authorized tool contracts and runtime requirements. Check input compatibility and the final output contract. Supplied test values exercise input, context and initial state checks.
+3. Resolve child dependencies, classifier references, [authorized tool contracts](/architecture/workflows/tools#discover-the-actual-operation) and runtime requirements. Check input compatibility and the final output contract. Supplied test values exercise input, context and initial state checks.
 4. Return a plan or diagnostics. Validation cannot prove which answer a person will give, which model output will arrive, whether a service will be reachable or whether access will still be valid at launch.
 
 | Read from validation | How to use it |
@@ -123,3 +123,7 @@ Validate an edit with `workflowId` and `expectedRevision` together. Send the ful
 Implementation paths in `crates/workflows/src` include `syntax.rs`, `schema.rs`, `graph.rs`, `issue.rs`, `bundle.rs`, `transfer.rs` and `service.rs`. The repository fixtures in `crates/workflows/examples` include both definitions and bundles. Wrap each using the correct command envelope.
 
 **Implementation test** · [Invalid dependencies leave no partially published bundle](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L3426)
+
+## User Guide
+
+[Build this workshop brief in a thread](/workflows/first-workflow) · [Edit the saved workflow](/workflows/versions#edit-an-existing-workflow)

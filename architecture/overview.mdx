@@ -57,7 +57,7 @@ Gateway can reject an operation even when a client still shows the corresponding
 ### Follow work with a different lifetime
 
 - A [task](/architecture/tasks) can start another turn in a hidden child thread. Follow the trigger, run, executor turn, saved result, review, and delivery as separate transitions.
-- A [workflow](/architecture/workflows/overview) pins a graph revision for each run. Its worker coordinates Tasks, Decision calls, sandboxed code, tools and human input across turns and Gateway restarts.
+- A [workflow](/architecture/workflows/overview) pins a graph revision for each run. Its worker coordinates Tasks, Decision calls, sandboxed code, tools and human input across turns and Gateway restarts. [Trace an incident review](/architecture/workflows/walkthrough) from validation through the stored result.
 - An [App](/architecture/packages) can contribute skills or MCP tools to a turn and can serve an optional view from a managed backend. Workspace installation, running process, view grant, and selected turn capability have different lifetimes.
 - [Thread directory](/architecture/thread-directory) follows updates that can change navigation without opening a thread. [Thread calls](/architecture/calls) follows a media session alongside its conversation.
 

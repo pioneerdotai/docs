@@ -23,7 +23,7 @@ Starting paused creates a run without dispatching the first step. Saving alone c
 
 A manual run has a progress card in the originating thread. Look for its revision, status and completed count. Depending on the steps, you may also see branch progress, processed items, attempts, a scheduled retry or a timer's wake time. Automatic starts update the saved workflow card with the latest activity for each trigger. Ask for history to inspect an earlier occurrence.
 
-A skipped branch can count toward progress. A full progress bar alone cannot tell you which steps produced a result. Open linked task details when available, or ask for the step record.
+A skipped branch can count toward progress. A full progress bar alone cannot tell you which steps produced a result. Open [linked task details](/tasks/overview#tasks-and-ordinary-background-work) when available, or ask for the step record.
 
 ```text
 Inspect run RUN_ID without changing it. Give me the pinned revision,
@@ -72,7 +72,7 @@ one. If that is unavailable, stop at a draft and explain what I would
 need to do manually. Do not perform any writes during this review.
 ```
 
-When a request appears, check the selected run and step. Only you can approve the action in the card. Review the exact tool, target, content and likely consequences. For a file patch, inspect the proposed changes and the file they apply to. Approving an earlier version does not authorize a changed patch or a later attempt.
+When a request appears, check the selected run and step. Only you can approve the action in the card. [Review the exact tool, target, content and likely consequences](/getting-started/permissions#what-a-prompt-looks-like). For a file patch, inspect the proposed changes and the file they apply to. Approving an earlier version does not authorize a changed patch or a later attempt.
 
 If anything looks wrong, decline the request. Ask which other branches completed. A decline cannot undo earlier actions. A “yes” answer to a workflow question does not approve a protected tool call.
 
@@ -92,3 +92,7 @@ Cancelling cannot retract an email, undo a file edit or reverse a request a serv
 </Warning>
 
 To stop future starts, [pause the trigger](/workflows/triggers#change-or-stop-a-trigger). To repeat only part of a finished run, [preview a continuation](/workflows/versions#continue-from-a-checkpoint).
+
+## Technical details
+
+[Run states and transitions](/architecture/workflows/execution#run-states) · [How Pioneer verifies approvals](/architecture/workflows/tools#authorize-an-action)

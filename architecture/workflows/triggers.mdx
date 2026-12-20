@@ -61,7 +61,7 @@ Cron supports lists, ranges and steps at minute precision. A seconds field and Q
 
 ## Event subscriptions
 
-These are alternative values of the `trigger` field. Use actual accessible source IDs. A Task subscription reads the Task event log. A workflow subscription follows an outcome sequence scoped to the source workflow, so late completion of an older run still has a position in the stream.
+These are alternative values of the `trigger` field. Use actual accessible source IDs. A Task subscription reads the [Task event log](/architecture/tasks#durable-task-events). A workflow subscription follows an outcome sequence scoped to the source workflow, so late completion of an older run still has a position in the stream.
 
 ```json
 {
@@ -93,7 +93,7 @@ The optional calendar can use interval or cron. Accept the inputs of both start 
 
 Set `trigger` to `{"kind":"external","source":"webhook"}`. The Gateway returns a private `webhookUrl` and `webhookScope` to an authorized caller. Confirm that the sender can reach the returned host. A loopback URL is local to the Gateway host. The credential belongs in the sender's private configuration. Keep it out of logs, example requests and shared artifacts.
 
-The HTTP adapter authenticates the POST before reading its body. The trigger stores a credential reference in the workflow namespace. Each accepted POST can start a distinct run, including an empty POST or a retry with identical content. An HTTP 202 confirms admission. Check the resulting run for completion. If duplicates matter, include a stable business reference and enforce deduplication at the system performing the write.
+The HTTP adapter authenticates the POST before reading its body. The trigger stores a credential reference in the workflow namespace. Each accepted POST can start a distinct run, including an empty POST or a retry with identical content. An HTTP 202 confirms admission. [Check the resulting run](/architecture/workflows/observation#choose-a-read) for completion. If duplicates matter, include a stable business reference and enforce deduplication at the system performing the write.
 
 ## Payloads
 
@@ -123,3 +123,7 @@ Each admission rechecks authority. The internal row version detects racing dispa
 Source paths are `crates/workflows/src/triggers.rs`, `crates/triggers/src/lib.rs` and `crates/gateway/src/transport/http/webhooks.rs`.
 
 **Implementation test** · [An extra run preserves the next scheduled slot](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4795)
+
+## User Guide
+
+[Set up automatic starts](/workflows/triggers) · [Try a timer inside one run](/workflows/examples#check-a-timer-and-a-human-decision)

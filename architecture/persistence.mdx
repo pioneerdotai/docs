@@ -67,7 +67,7 @@ The task projector maintains task read models: tasks, triggers, runs, dependenci
 
 ## Workflow persistence
 
-[Workflow execution](/architecture/workflows/execution) uses scoped `workflow_record` rows for revisions, run snapshots, events, command receipts and trigger state. The worker discovers active records and pending card updates. A version check covers the root and its child frames. [Journal readers](/architecture/workflows/observation) can reconnect independently of the live progress stream.
+[Workflow execution](/architecture/workflows/execution) uses scoped `workflow_record` rows for revisions, run snapshots, events, command receipts and trigger state. The worker discovers active records and pending card updates. A version check covers the root and its child frames. See [when parallel state changes become visible](/architecture/workflows/data#what-becomes-visible-after-a-join). [Journal readers](/architecture/workflows/observation) can reconnect independently of the live progress stream.
 
 ## Frozen context and compaction retention
 

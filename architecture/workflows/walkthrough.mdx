@@ -10,7 +10,7 @@ This example uses only built-in graph operations. The agent in the thread helps 
 
 ## 1. Describe the behavior
 
-In an Agent thread you can start with this message.
+In an [Agent thread](/architecture/agent-loop#message-mode-and-agent-mode) you can start with this message.
 
 ```text
 Design a Pioneer workflow named Review intake. Each case has a case ID,
@@ -144,3 +144,7 @@ Use the same revision and a fresh request ID for each intentional run. Reset `in
 To add a model later, insert an explicit [classifier](/architecture/workflows/decisions) and route on its validated fields, including a refusal path. To send a report, put the write after the checks and review the [exact tool action](/architecture/workflows/tools#authorize-an-action). A human supplying a deadline has only supplied data.
 
 **Implementation test** · [A guard stops downstream effects and an early exit checks its result](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4473)
+
+## User Guide
+
+[Start with a two-step workshop brief](/workflows/first-workflow) · [Try routing a support request](/workflows/examples#route-a-support-request)

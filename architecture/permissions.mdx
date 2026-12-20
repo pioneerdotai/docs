@@ -220,6 +220,8 @@ Task-backed child turns receive a security cap. The task runtime can derive a `T
 
 Policy intersection is restrictive: `deny` wins over `ask`, `ask` wins over `allow`, and the most restrictive mode wins in the order `supervised`, `auto_accept_edits`, `full_access`. Sandbox mode, network policy, process policy, and filesystem roots are also intersected against the parent/task cap. This prevents delegated or scheduled child work from silently expanding access beyond the parent/task contract.
 
+A [workflow approval](/architecture/workflows/tools#authorize-an-action) covers a specific invocation. A data reply to a workflow question cannot authorize a write.
+
 ## Developer rules
 
 - Treat permission profiles as part of `turn/start` semantics, not client-only UI state.

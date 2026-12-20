@@ -97,7 +97,7 @@ The service checks the preview and access again before publishing atomically. Fo
 
 ## What makes a checkpoint reusable?
 
-The service checks the completed prefix, inputs, schemas, consumed context, executable graph, pinned dependencies and resolved executors. It verifies access to referenced Task results and artifact versions. Code reuse checks recorded runtime image digests. Older results without image evidence can appear in `unverifiedRuntimeSteps`.
+The service checks the completed prefix, inputs, schemas, consumed context, executable graph, pinned dependencies and resolved executors. It verifies access to referenced Task results and [artifact versions](/architecture/artifacts#identity-and-versions). Code reuse checks recorded runtime image digests. Older results without image evidence can appear in `unverifiedRuntimeSteps`.
 
 References include a content digest and point to the producer. The worker resolves them when restoring the run. A new execution gets its own authority. A previous approval never covers a repeated protected invocation. Actions already performed by the source remain in the external system.
 
@@ -112,3 +112,7 @@ References include a content digest and point to the producer. The worker resolv
 See `crates/workflows/src/fork.rs` for selection, compatibility and references, `execution.rs` for run data and `crates/crud-workflows/src/lib.rs` for the transaction protecting source links.
 
 **Implementation test** · [A continuation rechecks access before reusing a sibling](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2726)
+
+## User Guide
+
+[Ask for a continuation preview](/workflows/versions#continue-from-a-checkpoint) · [Check for duplicate actions](/workflows/troubleshooting#a-retry-could-duplicate-an-action)

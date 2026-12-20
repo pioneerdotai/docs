@@ -6,7 +6,7 @@ description: "Follow a request from a thread through compilation, durable execut
 
 A workflow is a saved procedure with a typed input, an ordered graph, and a typed output. A **revision** fixes the procedure. A **run** records one execution of that revision. One workflow can have two runs at different steps, using different revisions, while its author prepares another edit.
 
-The current interface is headless. In a thread, the agent translates your request into tool calls. The Gateway stores the definition and drives execution. You can leave the conversation and inspect the same run later. The Gateway must be running to make progress.
+The current interface is headless. In a thread, [the agent translates your request into tool calls](/architecture/agent-loop#model-visible-tools). The Gateway stores the definition and drives execution. You can leave the conversation and inspect the same run later. The Gateway must be running to make progress.
 
 <Tip>
   For copyable messages, start with the [User Guide](/workflows/first-workflow). To see the JSON behind a similar request, open [Definitions and validation](/architecture/workflows/definitions#validate-a-complete-graph). Tool examples in this section are argument objects. They require an authorized Pioneer tool session.
@@ -45,7 +45,7 @@ flowchart TD
   D --> R["Run reads, cards and questions"]
 ```
 
-| Component | Responsibility | Start reading in the Pioneer repository |
+| Component | Responsibility | Implementation in the [workspace crates](/architecture/crates#workspace-crates) |
 | --- | --- | --- |
 | Agent adapter | Expose operations, validate the calling context and translate tool arguments | `crates/workflows/src/tools.rs` and `crates/gateway/src/task_tools/workflows.rs` |
 | Workflow service | Authorize commands, validate drafts, publish immutable revisions and admit runs | `crates/workflows/src/service.rs`, `bundle.rs`, `graph.rs` |
@@ -72,13 +72,13 @@ flowchart TD
 - **Execution.** A `runId` identifies one run or child frame. The root owns the tree's controls and journal sequence. A `stepPath` identifies a location. Use item, iteration and attempt coordinates to disambiguate repeated work.
 - **Mutation.** A `requestId` identifies one logical command. Repeating an identical command with the same ID recovers its receipt. A fresh ID can create a second run.
 - **Automation.** A `scheduleId` identifies one trigger. Its occurrences can be skipped, rejected or admitted. Only admitted work has a run to inspect.
-- **Access.** `WorkflowScope` combines workspace, root thread and principal. The adapter supplies the authenticated origin. A caller cannot gain access by sending an ID or putting a principal in request context.
+- **Access.** `WorkflowScope` combines workspace, root thread and principal. The adapter supplies the [authenticated origin](/architecture/identity-and-authorization#workspace-and-thread-access). A caller cannot gain access by sending an ID or putting a principal in request context.
 
 ## Current design limits
 
 | Design question | What to rely on |
 | --- | --- |
-| Who writes the graph? | The current agent uses the workflow skill, catalog and validator. There is no separate authoring model or required visual editor. |
+| Who writes the graph? | The current agent uses the [workflow skill](/architecture/skills#turn-resolution), catalog and validator. There is no separate authoring model or required visual editor. |
 | Can an arbitrary tool pause halfway through its implementation? | Put a question before invocation or require an approval for the prepared action. The engine cannot restore an arbitrary in-memory tool stack. |
 | Can a streamed token trip a safety guard? | Guards run at graph boundaries on structured values. A transient text fragment can be incomplete or untrusted. |
 | Does every step run an evaluator? | Scoring is explicit. Add a classifier with score questions and map the output you want to measure. Budget for that call. |
@@ -91,3 +91,7 @@ flowchart TD
 Use the [command reference](/architecture/workflows/commands) to find the right tool. Follow the [worker and storage lifecycle](/architecture/workflows/execution) for restart behavior, [observations](/architecture/workflows/observation) for events and costs, and [checkpoint continuation](/architecture/workflows/recovery) when part of an execution needs to run again.
 
 **Implementation test** · [A review survives a worker restart and command replay](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L515)
+
+## User Guide
+
+[Decide when to use a workflow](/workflows/overview#when-to-use-a-workflow) · [Try four practical examples](/workflows/examples)

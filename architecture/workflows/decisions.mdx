@@ -4,7 +4,7 @@ sidebarTitle: "Decision models"
 description: "Resolve a classifier, distinguish native and structured execution, validate answers, and build a safe routing rule."
 ---
 
-A `classifier` sends selected data and a set of named questions through the Decision provider interface. One invocation can answer several questions. It creates no agent Task and has no independent tool loop. A subsequent graph node decides how to use the answers.
+A `classifier` sends selected data and a set of named questions through the [Decision provider interface](/architecture/providers#decision-models). One invocation can answer several questions. It creates no agent Task and has no independent tool loop. A subsequent graph node decides how to use the answers.
 
 ## A complete classification request
 
@@ -95,7 +95,7 @@ To reuse questions, publish a workflow with a single inline classifier. Discover
 
 ## How the provider layer chooses a protocol
 
-The provider registry combines operation evidence from the generated catalog with the selected connection's inventory and declared capabilities. Build packaging and periodic refresh use the same generator. A failed source retains its previous valid entries. Successful refreshes can remove obsolete entries. A matching public ID must also be available on the configured connection. Private endpoints can advertise their own metadata. A name containing a particular substring is insufficient.
+The [provider registry](/architecture/providers#provider-registry) combines operation evidence from the generated catalog with the selected connection's inventory and declared capabilities. Build packaging and periodic refresh use the same generator. A failed source retains its previous valid entries. Successful refreshes can remove obsolete entries. A matching public ID must also be available on the configured connection. Private endpoints can advertise their own metadata. A name containing a particular substring is insufficient.
 
 | Implementation path in Pioneer | Selection and execution |
 | --- | --- |
@@ -106,7 +106,7 @@ The provider registry combines operation evidence from the generated catalog wit
 | Telnyx, NVIDIA, Fireworks, Baseten, FriendliAI, AIHubMix, OVHcloud, Doubao Ark and SiliconFlow | Provider-specific `/systemone` routes. The codec can preserve structured input or serialize it as text. FriendliAI uses its endpoint inventory. |
 | Ollama, LM Studio, llama.cpp, vLLM, SGLang and LiteLLM | Resolve installed models, exposed aliases and declared operations on the selected endpoint. LiteLLM can use distinct paths for OpenAI-compatible and System One deployments. |
 | Compatible tool-calling Chat models | One structured `submit_decision` call carrying all question names. Native execution wins when the same model supports both. |
-| Compatible CLI execution | The runtime supplies the response for parsing and validation. Check its runtime-specific usage counters separately. |
+| Compatible CLI execution | The runtime supplies the response for parsing and validation. Check its [runtime-specific usage counters](/architecture/workflows/observation#usage-and-costs) separately. |
 
 These are integration paths in the source tree. Consult the live catalog for a particular workspace. The workflow engine consumes a normalized contract. Provider-specific routing stays in the provider and Gateway layers.
 
@@ -117,3 +117,7 @@ For failures inspect the redacted rejection reason in `provider_usage_observatio
 Under `crates`, follow the call from `workflows/src/context.rs` to `gateway/src/message/decision.rs`. The provider implementation lives in `provider/src/decision.rs`, `provider/src/decision/native.rs` and `provider/src/catalog/decision_sources.rs`.
 
 **Implementation test** · [One submission can yield several answers and a weighted score](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/provider/src/decision.rs#L715)
+
+## User Guide
+
+[Check available Decision models](/workflows/design#pick-an-agent-or-a-decision-model) · [Test a support routing rule](/workflows/examples#route-a-support-request)
