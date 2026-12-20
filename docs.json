@@ -164,6 +164,26 @@
             ]
           },
           {
+            "group": "Workflows",
+            "pages": [
+              "architecture/workflows/overview",
+              "architecture/workflows/walkthrough",
+              "architecture/workflows/definitions",
+              "architecture/workflows/data",
+              "architecture/workflows/branches",
+              "architecture/workflows/composition",
+              "architecture/workflows/agents",
+              "architecture/workflows/decisions",
+              "architecture/workflows/tools",
+              "architecture/workflows/code",
+              "architecture/workflows/execution",
+              "architecture/workflows/triggers",
+              "architecture/workflows/observation",
+              "architecture/workflows/recovery",
+              "architecture/workflows/commands"
+            ]
+          },
+          {
             "group": "Tasks and collaboration",
             "pages": [
               "architecture/tasks",

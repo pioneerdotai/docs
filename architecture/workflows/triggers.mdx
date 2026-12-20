@@ -1,0 +1,125 @@
+---
+title: "Timers, Schedules, Webhooks, and Events"
+sidebarTitle: "Timers and triggers"
+description: "Trace a start rule from its versioned binding through occurrence admission, missed starts, event cursors, and HTTP delivery."
+---
+
+A timer waits within one run. A trigger starts a new root run for each admitted occurrence. Use a timer to check the same export again in five minutes. Use a recurring trigger to look for new exports every five minutes.
+
+## Waiting inside a run
+
+```json
+[
+  {"type":"sleepUntil","id":"open","date":"2030-01-02T09:00:00Z"},
+  {"type":"sleep","id":"settle","duration":3000}
+]
+```
+
+`sleepUntil.date` accepts an RFC 3339 timestamp. `sleep.duration` uses milliseconds. Both also accept mapping references, for example `{"requestContextPath":"delayMs"}`. The worker resolves the setting once and persists an absolute deadline. An elapsed date can pass immediately. The next step receives the original input unchanged.
+
+Inspect `wakeAtMs`. The worker can release the execution pass and continue other branches while this timer waits. Pausing preserves the deadline. Restarting does not apply the entire relative delay again.
+
+## Create a schedule binding
+
+This `workflow_schedule_set` request is a template for an already-tested report. Submitting it enables real automatic execution. Confirm the ID, revision, accepted inputs, permissions and time zone first.
+
+```json
+{
+  "action":"create",
+  "workflowId":"WORKFLOW_ID",
+  "revision":2,
+  "requestId":"weekly-report-create-001",
+  "scheduleKey":"monday-report",
+  "trigger":{
+    "kind":"cron",
+    "cronExpr":"0 9 * * MON",
+    "timezone":"Europe/London",
+    "catchUpPolicy":{"mode":"skip_missed"}
+  },
+  "inputData":{"region":"eu"},
+  "requestContext":{"language":"en"},
+  "initialState":{"reviews":[]},
+  "metadata":{"purpose":"Weekly review"}
+}
+```
+
+The binding stores a revision, launch template, input defaults and cursors. It belongs to the workspace, root thread and principal. Several triggers can target the same workflow. The optional `scheduleKey` gives one binding a stable identity within that workflow. Supply it only at creation. Use a nonblank key up to 256 bytes without control characters. A different create request cannot overwrite it. Keep the returned `scheduleId` and `generation`.
+
+A scheduled run reuses the configured input. To read a fresh report each Monday, include an authorized lookup step. Pinning a particular document version will consistently return that version.
+
+## Calendar rules
+
+| `trigger.kind` | Required settings | Behavior |
+| --- | --- | --- |
+| `scheduled_at` | `scheduledAt` in Unix seconds | One absolute start. An optional time zone controls display. |
+| `interval` | `intervalSeconds`, at least 10 | Fixed cadence with optional `intervalAnchorAt` in Unix seconds. |
+| `cron` | Five-field `cronExpr` and IANA `timezone` | Local clock schedule with named weekdays and months. Supports aliases including `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly` and `@annually`. |
+
+For a recurring interval or cron, `trigger.endAt` uses Unix seconds and includes a slot exactly at the boundary. When no eligible slot remains, the state becomes `finished` and `nextFireAt` becomes null. A local Monday at 09:00 and an interval of 168 hours may diverge across daylight saving changes.
+
+Cron supports lists, ranges and steps at minute precision. A seconds field and Quartz-specific operators are unsupported. The shared `crates/triggers` calculator handles missed starts. `catchUpPolicy.mode` selects `skip_missed`, `run_once_for_latest_missed` (default) or `run_all_missed`. The last policy accepts a positive `maxCount` per recovery batch. Estimate the number of repeated actions and model calls before enabling backfill.
+
+## Event subscriptions
+
+These are alternative values of the `trigger` field. Use actual accessible source IDs. A Task subscription reads the Task event log. A workflow subscription follows an outcome sequence scoped to the source workflow, so late completion of an older run still has a position in the stream.
+
+```json
+{
+  "kind":"dependency",
+  "policy":{
+    "mode":"task_events",
+    "dependsOnTaskIds":["TASK_ID"],
+    "events":["review_required","run_failed"]
+  }
+}
+```
+
+```json
+{
+  "kind":"workflow_events",
+  "workflowIds":["SOURCE_WORKFLOW_ID"],
+  "events":["failed","timed_out","tripwire"]
+}
+```
+
+| Source | Available events | Optional calendar |
+| --- | --- | --- |
+| Tasks | `review_required`, `run_succeeded`, `run_failed`, `run_blocked`, `run_cancelled` | `policy.schedule` |
+| Workflows | `succeeded`, `failed`, `blocked`, `cancelled`, `declined`, `timed_out`, `tripwire` | `schedule` |
+
+The optional calendar can use interval or cron. Accept the inputs of both start paths in the target schema. A subscription starts from activation. Resuming skips source events from the paused period. A causal chain that would feed the same subscription again can produce a skipped occurrence. This is separate from rejecting cycles in the graph of nested workflow calls.
+
+## Webhook admission
+
+Set `trigger` to `{"kind":"external","source":"webhook"}`. The Gateway returns a private `webhookUrl` and `webhookScope` to an authorized caller. Confirm that the sender can reach the returned host. A loopback URL is local to the Gateway host. The credential belongs in the sender's private configuration. Keep it out of logs, example requests and shared artifacts.
+
+The HTTP adapter authenticates the POST before reading its body. The trigger stores a credential reference in the workflow namespace. Each accepted POST can start a distinct run, including an empty POST or a retry with identical content. An HTTP 202 confirms admission. Check the resulting run for completion. If duplicates matter, include a stable business reference and enforce deduplication at the system performing the write.
+
+## Payloads
+
+- Calendar starts use the configured input unchanged. Event and POST starts add a top-level `event` or `webhook`, replacing a field with that name. Non-object defaults are wrapped under `inputData` before adding the new field.
+- A webhook contains `body` and `encoding` (`utf8` or `base64`), with optional `contentType` and decoded `json`. Read `inputData.webhook.json.reference` only after checking that the payload parsed and the field exists. Empty bodies produce an empty string. Treat all inbound text as untrusted data.
+- A Task event carries source Task, run, event and possibly candidate IDs. A workflow event identifies the source workflow, revision, run, sequence and status. Retrieve source results separately under their own permissions.
+- `systemContext.trigger.kind` distinguishes `manual`, `scheduled_at`, `interval`, `cron`, `webhook`, `task_event` and `workflow_event`. The data in the payload cannot grant additional access.
+
+## Operator commands and races
+
+Use `workflow_schedule_list` with `workflowId` for bindings and `scheduleId` for detail. Add `view=history` for occurrences and follow `nextCursor`. An authorized detail read can include the private URL for an active webhook. Keep that value out of reports.
+
+For further `workflow_schedule_set` calls include `workflowId`, `scheduleId`, `action` and a fresh `requestId`. Use `expectedGeneration` to detect an intervening edit.
+
+| Action | Consequence |
+| --- | --- |
+| `update` | Change the pinned revision, trigger or input settings. Omitted settings are preserved. A paused trigger stays paused. |
+| `pause` / `resume` | Hold future admission or reactivate the binding. Check the next deadline or event cursor. |
+| `run_now` | Admit one extra run on an eligible active calendar binding. Its kind is `manual` with the schedule ID. The next deadline and public generation stay unchanged. |
+| `finish` | Retire the trigger permanently. |
+| `delete` | Hide the binding from the active listing. |
+
+Publishing a new workflow revision leaves existing triggers pinned. Stopping a trigger leaves admitted runs intact. Archiving can prevent future admission. Review the binding and active runs separately.
+
+Each admission rechecks authority. The internal row version detects racing dispatch while the public generation detects operator edits. The transaction advances the cursor, records the occurrence and, when admitted, creates the run and its initial event. `run_now` also commits its command receipt. Inspect `outcome` and `runStatus` separately. A published occurrence can have a failed run, while a rejected one may have no run ID.
+
+Source paths are `crates/workflows/src/triggers.rs`, `crates/triggers/src/lib.rs` and `crates/gateway/src/transport/http/webhooks.rs`.
+
+**Implementation test** · [An extra run preserves the next scheduled slot](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4795)

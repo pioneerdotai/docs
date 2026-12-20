@@ -35,6 +35,8 @@ Adding an API provider should mostly touch `provider` and gateway provider listi
 | `crates/provider` | library | Remote model API provider trait, registry, provider implementations, streaming/non-streaming chat, tool-call parsing, attachment normalization, model listing, and upload planning. CLI-backed runtimes live outside this crate. |
 | `crates/tools` | library | Built-in tool registry, permission evaluation and approval brokering, security snapshot enforcement, native sandbox backend preparation, shell sessions, filesystem tools, patch application, grep, web search/fetch/download, computer use, dynamic tool extension bundles, output policies, retry classification. |
 | `crates/tasks` | library | Durable task service, scheduler, trigger calculator, executor registry, event bus, projectors, retries, deliveries, write locks, startup reconciliation. |
+| `crates/workflows` | library | [Workflow compiler and runtime](/architecture/workflows/overview), versioned commands, checkpoints, execution, triggers, observation and recovery. |
+| `crates/triggers` | library | Shared calendar and missed-start calculations for Tasks and [Workflows](/architecture/workflows/triggers). |
 | `crates/mcp` | library | MCP install config parser, validation, secret redaction/materialization, stdio and streamable HTTP clients, runtime connector, catalog snapshots, retry policy. |
 | `crates/skills` | library | Agent Skills-compatible contract parser, installer, validation, security scanning, dependency preflight, policy merge, catalog loading, runtime tool declarations, prompt building. |
 | `crates/crud` | library | SeaORM-backed repository layer and projectors for turns, items, threads, artifacts, tasks, skills, MCP, recovery jobs, prompt manifests, and LLM context retention. |
@@ -61,6 +63,7 @@ The workspace also has dedicated identity, authorization, invitation, membership
 | `crates/crud-access`, `crates/crud-conversations`, `crates/crud-timeline` | Authorization, conversation/thread state, and timeline reads. |
 | `crates/crud-execution`, `crates/crud-compaction`, `crates/crud-payloads` | Turn state and recovery, compaction retention, and portable payloads. |
 | `crates/crud-artifacts`, `crates/crud-memory`, `crates/crud-tasks` | Artifact, memory, and task repositories. |
+| `crates/crud-workflows` | [Workflow records](/architecture/workflows/execution), scoped reads, versioned writes, events and worker discovery. |
 | `crates/crud-calls`, `crates/crud-packages`, `crates/crud-self-improvement`, `crates/crud-signals` | Call, package, and self-improvement state, and database work signals. |
 | `crates/postgres-test` and `crates/postgres-test-macros` | Isolated PostgreSQL fixtures and test entry points. |
 | `crates/desktop-foundation`, `crates/desktop-onboarding`, `crates/desktop-administration`, `crates/desktop-settings` | Shared GPUI primitives, activation/setup, administration, and settings views. |

@@ -1,0 +1,113 @@
+---
+title: "Run Inspection, Streaming, and Usage"
+sidebarTitle: "History and usage"
+description: "Read step inputs, reconnect to journal events, interpret live parts, reconcile usage, and clean up eligible history."
+---
+
+For an incident, identify the exact run, read its current snapshot, then request the smallest additional view that answers the question. A card summarizes work. A snapshot identifies the current state. The journal orders committed changes. Live output provides temporary detail.
+
+## Choose a read
+
+| Need | Operation | Key details |
+| --- | --- | --- |
+| Current status and actions | `workflow_run_get` with `runId` | Check workflow ID, revision, sequence, progress, stop reason and pending requests. |
+| Step outcomes | `workflow_run_get` with `view=steps` | Inspect path, status, result availability, checkpoint before the step, Task binding or item coordinates. |
+| Timing and blockers | `workflow_run_get` with `view=diagnostics` | Read durations when both timestamps exist, retries, open Tasks, pending calls, waiting inputs and reconciliation. |
+| Committed changes | `workflow_run_get` with `view=events` | Finite read after an optional sequence. |
+| Final or intermediate value | `workflow_run_result` | Omit `stepPath` for the final value or select one completed step or branch. |
+
+For example, start with this diagnostic read. Follow `nextCursor` as `cursor` when present.
+
+```json
+{
+  "runId":"ROOT_RUN_ID",
+  "view":"diagnostics",
+  "pageSize":20,
+  "withNestedWorkflows":true,
+  "includeState":true,
+  "stateKeys":["reviews"]
+}
+```
+
+`withNestedWorkflows` returns direct children in `nestedWorkflows`. Read the child by ID to descend further. If using a `fields` mask include the keys you want to display. Identity, sequence and pagination controls are retained. The trace can connect a root failure to an item and local step.
+
+Field masks and state keys reduce the returned data. PostgreSQL still reads the root snapshot. A step cursor belongs to one snapshot. If `resetRequired` is true discard the old step pages and use the fresh first page returned. Preserve filters between pages. Access is checked again on subsequent reads. If a conversation only shows a shortened tool response, use the authorized full output before diagnosing loss of data.
+
+### Read the progress count
+
+The card can count a skipped operation as completed. Graphs with only mappings count their mappings. A mixed graph can have additional mappings in its detailed step list. Use `activeStepIds` and the current parallel block summary to locate ongoing work. Check `skippedStepIds` to distinguish a branch that never ran from a completed branch with a null output.
+
+The run clears its current `stepId` when terminal. Keep `stopReason`, `errorStepPath` and the last observed step statuses. During a transition, `pauseRequested` or `cancelRequested` describes intent while the status tracks how far the operation has progressed.
+
+## Inspect values
+
+```json
+{"runId":"RUN_ID","stepPath":"review","includeInput":true,"includeUsage":true}
+```
+
+- `includeInput` on a result read requests the original run input or the selected step's latest recorded argument. A reused or older step can report `input_unavailable`.
+- `includeState` returns the selected run's **current committed state**, even when reading an earlier output. Pending branch changes are excluded. `stateKeys` narrows a top-level object.
+- A failed run can have readable successful branch results. A skipped branch has no output. JSON null can be a real value. Read availability and status before interpreting the payload.
+- An inherited step identifies its producer through `inheritedFrom`. A restricted binding can hide protected Task details. Reading state, inputs, usage and live parts requires result access.
+
+## Wait without starting another run
+
+`workflow_run_wait` takes a run ID and one observation mode. An omitted `timeoutMs` sets no observation deadline. Zero requests an immediate read. A timeout ends this wait only. A disconnect does not cancel the underlying work.
+
+| Mode | When it returns |
+| --- | --- |
+| `completion` (default) | Completion, failure, cancellation, decline, protective stop, execution timeout, suspension, pause or blockage. Use one wait for an outcome, then read the result. |
+| `progress` | The run advances past `afterSequence` or leaves active execution. |
+| `events` | A page of durable changes after `afterSequence`. It can wait across pauses and questions when caught up. |
+| `stream` | Durable events together with available live parts and a successful result when available. |
+
+Supply `afterSequence` for progress, events and stream modes. The Gateway's durable wait policy can renew observation from committed progress and confirmed Task heartbeats. Provider transport and execution limits still apply. If `waitTimedOut=true` inspect the same run again.
+
+## Reconnect to the journal
+
+Start with `{"runId":"ROOT_RUN_ID","mode":"events","afterSequence":0,"pageSize":20}`. Persist progress only after handling the returned page.
+
+1. Deduplicate events by root run and event sequence. A child view filters the root stream and may advance through a page without a matching event.
+2. On `resetRequired` replace stale local state with the supplied snapshot. For truncated older history inspect `historyTruncated` and `oldestSequence`.
+3. Save `throughSequence` as the next `afterSequence`. The current snapshot's `sequence` can be ahead of the page and would skip unread events. If the page ends at 15 and the snapshot is at 21, continue from 15.
+4. Drain remaining pages even when the snapshot has already reached a terminal state. If the connection drops, resume from the last processed watermark.
+
+## Live output
+
+A start, resume or fork can return a `stream` object ready to pass to `workflow_run_wait`. Otherwise start with `mode=stream` and `afterSequence=0`. Carry forward both `throughSequence` as `afterSequence` and `streamCursor` from the same page. Drain while `nextCursor` or `moreParts` indicates remaining data.
+
+The Gateway retains at most 128 live parts per root for up to 64 roots. A live page defaults to 32 entries per channel and caps each at 64. A cursor includes a generation. On `streamResetRequired` replace stale live content with the available tail and consult the authoritative snapshot. Live eviction or restart does not rewind the durable journal.
+
+Agent runtimes can supply `agentText`, `toolProgress` and `toolCall`. Deduplicate tool status updates by item ID and status. A guest without secrets can emit `custom` JSON parts. Progress text may be partial, repeated or untrusted. It never advances a checkpoint. Only the recorded result establishes the output.
+
+## Usage and costs
+
+Set `includeUsage=true` on get, wait or result reads. The top-level usage covers the run even with a selected `stepPath`. For a particular operation match `usage.byStep` by run ID and step path. `byPurpose` on a run or step explains the same total. Adding the breakdown to the total would double count.
+
+| Observation | Interpretation |
+| --- | --- |
+| Bound Task turns and Decision calls | The Gateway correlates provider observations with attempts, including retries. Inherited work is excluded from new execution costs. |
+| `main`, `memory_extraction`, `decision` | Different purposes can contribute to one step. A rejected Decision response can still have billable usage. |
+| Recorded cost and `catalog_estimate` | Prefer a provider charge. Separate estimates by currency and price basis. A missing Decision tariff cannot be filled with a Chat price merely because model IDs match. |
+| `readAtMs`, `mayChange`, `unfinishedAttempts` | Read time, whether the report can change and operations still recorded as started or running. Background processing can appear after success. |
+| `coverage` | Describes available observations. A missing amount is unknown. A mapping or local calculation may have no provider operation. |
+
+The Gateway uses the latest observation revision per operation at the selected read boundary, including the live usage overlay. CLI runtimes may instead expose session or turn counters. `usage.externalUsage.samples` keeps the latest 32 external observations in chronological order across the selected tree. Check `omitted`, `runtime`, `scope`, `baseline` and any `costScope` or `costBasis`.
+
+External samples have `additive=false`. They contribute to `externalSnapshots` only. When present they can leave `totalTokens` null and financial coverage partial even when provider subtotals are available. Never sum successive session counters. The initiating conversation may have its own costs outside the run.
+
+## History and filters
+
+`workflow_list` lists definitions by default. Supply `workflowId` for one workflow's runs or `view=runs` across accessible workflows. Results are newest first. Filter by `status`, exact `resourceId` and inclusive `fromDate` and `toDate` in Unix milliseconds. Use `pageSize` from 1 to 100, default 50. For `view=stats` keep the filters, omit pagination and fields, and read `total` and `byStatus`. An absent status bucket counts as zero.
+
+A manual run can carry a nonempty `resourceId` of up to 256 bytes. Forks inherit the reference. It is visible grouping metadata, grants no access and provides no deduplication guarantee.
+
+## Retention
+
+Automatic expiration is disabled. To remove history explicitly, check the candidate list and export required results first. `workflow_update` requires the workflow ID, expected revision, a fresh request ID and exactly one of `deleteRunId` or `pruneBefore`. The latter uses an exclusive creation cutoff in Unix milliseconds. A sweep removes up to 12 eligible runs. If `hasMore` is true use a fresh request ID for the next batch.
+
+Update, cancellation and result permissions are required. Active runs, pending publication and sources of existing continuations can prevent cleanup. Deletion removes the eligible snapshot and journal. Messages, Task records, accounting, command receipts, trigger history and definition revisions remain. Archiving a workflow is a separate action.
+
+Read `crates/workflows/src/journal.rs`, `wait.rs`, `stream.rs`, `history.rs` and `usage.rs` plus `crates/gateway/src/message/execution_observability/workflow_usage.rs`.
+
+**Implementation test** · [Live reconnects respect checkpoints and permissions](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4972)

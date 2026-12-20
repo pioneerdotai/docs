@@ -1,0 +1,114 @@
+---
+title: "Recovery and Checkpoint Continuation"
+sidebarTitle: "Recovery and forks"
+description: "Distinguish a recheck from a new run, preview reused work, and restart one branch, item, or nested step."
+---
+
+A timeout in the observer, a paused execution, a lost executor response and a wrong result call for different operations. First read the run by ID, its pinned revision, status, stop reason, current sequence and diagnostic view. Check the original destination before repeating an external action.
+
+## Decide whether a new run is necessary
+
+| Situation | Operation | Run identity |
+| --- | --- | --- |
+| The client disconnected | Read the snapshot and [resume observation](/architecture/workflows/observation#reconnect-to-the-journal) | Same |
+| A tool submission lost its reply | Repeat the identical command with the original request ID | Original receipt if committed |
+| The worker is waiting for data | Answer the specific suspension | Same |
+| An operator paused the process | Resume the root with the current sequence | Same |
+| Active work needs a worker recheck | Request recovery | Same |
+| A later stage should run again using earlier results | Preview and confirm a fork | New, linked to the source |
+| The entire job should run with fresh data | Start the selected revision with a new request ID | New and independent |
+
+## Recheck active work
+
+For an interrupted active root, submit `workflow_run_resume` with the following shape.
+
+```json
+{"requestId":"check-001","runId":"ROOT_RUN_ID","recover":true}
+```
+
+For a workflow-wide pass use `workflowId` instead of `runId`. Follow `nextCursor` as `cursor` with a fresh request ID for each new page. Check `items[].recoveryRequested`. A `recoveryRequested` journal entry records the request. Verify the resulting activity separately.
+
+Recovery preserves the run tree, deadlines and pending effects. It skips paused, suspended, blocked and terminal runs. It cannot resolve an uncertain write simply by reissuing it. See [dispatch and reconciliation](/architecture/workflows/execution#cancellation-and-restart).
+
+## Choose the boundary
+
+Consider a workflow with a mapping called `select`, a parallel block called `reviews` and a writer called `handoff`. The writer returned the wrong format. Revision 2 fixes its instructions and leaves its dependencies intact.
+
+| Target | `beforeCheckpointId` | What can be retained |
+| --- | --- | --- |
+| `select` | 0 | Begin with the original input. |
+| `reviews` | 1 | Keep the mapping and repeat the block. |
+| One branch of `reviews` | 1 | Keep the mapping and potentially reuse compatible completed siblings. |
+| `handoff` | 2 | Keep the first two stages if their outputs remain compatible. |
+
+Get the actual `stepPath` and `beforeCheckpointId` from `workflow_run_get` with `view=steps`. A checkpoint counts completed top-level stages including standalone mappings. A branch and its input mapping share the block's boundary. The progress count on a card is unsuitable for choosing a checkpoint.
+
+### Preview
+
+Use `workflow_run_fork` with `preview=true`. The revision is a revision of the same workflow. This read creates no run, command receipt, grant or notification.
+
+```json
+{
+  "sourceRunId":"SOURCE_RUN_ID",
+  "checkpointId":2,
+  "targetPath":"handoff",
+  "revision":2,
+  "preview":true
+}
+```
+
+Inspect `valid` and `issues`, then compare `reusedSteps`, `repeatedSteps`, `skippedSteps` and `conditionalSteps`. A conditional whose input depends on future work may still run. Inspect `effects` and `approvals` even if the only intended change is formatting.
+
+### Change only the intended input
+
+Supply optional `overrides` during preview and repeat them unchanged on confirmation.
+
+| Field | Effect |
+| --- | --- |
+| `initData` | Replace the original workflow input. Start at zero if it changes. |
+| `inputData` | Replace the argument to the target. An explicit JSON null is a supplied argument. |
+| `requestContext`, `initialState` | Supply alternate run data. Dependencies that read changed values may force an earlier boundary. |
+| `resumeData` | Supply a schema-valid answer to the targeted data question in the new run. The source question is unaffected. |
+
+A mapping override changes its current input. Explicit `initData` and earlier `stepResults` references still read their original sources. A block override changes the shared input. A branch override supplies that branch's argument after local mapping. A data override cannot approve a tool.
+
+### Confirm
+
+Keep the target, revision, overrides and any child or item selection identical. Omit `preview`. Add a fresh `requestId` and the returned `previewHash`. This command creates real work.
+
+```json
+{
+  "sourceRunId":"SOURCE_RUN_ID",
+  "checkpointId":2,
+  "targetPath":"handoff",
+  "revision":2,
+  "requestId":"rewrite-001",
+  "previewHash":"HASH_FROM_REVIEWED_PREVIEW"
+}
+```
+
+The service checks the preview and access again before publishing atomically. Follow the **new** `runId`. Read `fork.sourceRunId` and each inherited step's `inheritedFrom.producerRunId`. The latter can point past an intermediate fork to the original producer. Inherited steps use `attemptNo=0`. New invocations use fresh claims and approvals. The source history remains intact.
+
+## Nested and repeated work
+
+- **One list item.** Supply the `foreach` step path and zero-based `itemIndex` in both requests. Confirm the item by input and ID first. Unstarted or unsuccessful siblings still require execution. A changed body can invalidate other results.
+- **Inside a child.** Keep the original root `sourceRunId` and its pinned revision. Add `childRunId`, then use that child's local target and checkpoint. Inspect the root and all `nested` entries. Confirm with the combined preview hash. The service rebuilds the call chain. Incompatible, already dispatched siblings can prevent isolated continuation.
+- **A loop.** Selecting its outer ID restarts iterations from that stage. Reusing an already completed loop instead retains the prior final result and provenance.
+
+## What makes a checkpoint reusable?
+
+The service checks the completed prefix, inputs, schemas, consumed context, executable graph, pinned dependencies and resolved executors. It verifies access to referenced Task results and artifact versions. Code reuse checks recorded runtime image digests. Older results without image evidence can appear in `unverifiedRuntimeSteps`.
+
+References include a content digest and point to the producer. The worker resolves them when restoring the run. A new execution gets its own authority. A previous approval never covers a repeated protected invocation. Actions already performed by the source remain in the external system.
+
+| Diagnostic | Next check |
+| --- | --- |
+| `checkpoint_mismatch` or `checkpoint_incompatible` | Read `suggestedCheckpointId` together with `suggestedTargetPath`. Preview earlier work and review any additional effects. |
+| `checkpoint_unavailable` | Check access to the producer and exact artifact version. A later version may contain different data. |
+| `preview_changed` | Obtain another preview. A sibling may have completed or a resource may have changed. |
+| `target_skipped` | Inspect the original predicates and input before changing the boundary. |
+| `tool_changed` or `access_denied` | Review the current contract and grants. Obtain an authorized compatible revision where necessary. |
+
+See `crates/workflows/src/fork.rs` for selection, compatibility and references, `execution.rs` for run data and `crates/crud-workflows/src/lib.rs` for the transaction protecting source links.
+
+**Implementation test** · [A continuation rechecks access before reusing a sibling](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2726)

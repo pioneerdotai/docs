@@ -17,6 +17,10 @@ A thread is a conversation timeline. A task is a unit of work with lifecycle, tr
 
 The task record tracks the next scheduled run, retries, the child run that produced the result, pending delivery, and write-lock conflicts. The Gateway reads that state to recover after restart.
 
+## Tasks created by workflow steps
+
+Each [workflow agent step](/architecture/workflows/agents) launches a one-shot Task due immediately. It receives the mapped step input with an empty parent context policy. The workflow worker tracks the specific Task occurrence and checks its result against the step schema. The workflow owns the sequence of steps and the overall result.
+
 ## Composer-launched detached work
 
 When the composer submits an executable turn in a `Collaborative` thread, Gateway routes it to the task runtime as detached work. `composer_detached_task_start` in `message/turn_handlers.rs` captures the launch as `TaskComposerWork`. The executor binds the launch to the child thread and child turn before starting the selected runtime. A Message-mode submission follows the separate persistence path in `message/message_turn.rs`.

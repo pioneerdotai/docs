@@ -1,0 +1,97 @@
+---
+title: "Tool Steps, Human Input, and Approvals"
+sidebarTitle: "Tools and approvals"
+description: "Bind a specific operation to mapped arguments, collect structured answers, and verify a protected action before dispatch."
+---
+
+There are three different tool surfaces. The planning agent manages the workflow with [workflow commands](/architecture/workflows/commands). An agent inside the graph uses tools admitted for its Task. A `tool` node directly invokes one versioned program tool with a JSON argument object. A tool available to the planning agent may be absent from the last two surfaces.
+
+## Discover the actual operation
+
+Read `workflow_catalog` with `kind=tools`. Check each `id`, `version`, `effect`, `inputSchema` and `outputSchema`. The built-in contracts below may be filtered by access. Refresh the catalog after a permission or resource change.
+
+| ID | Input | Output and effect |
+| --- | --- | --- |
+| `artifact_read` | Required `artifactId`. Optional `versionId`, `projectionKind`, `offset` and `maxBytes`. | Read content and actual version. Inspect `base64`, `offset`, `len`, `totalSizeBytes`, `truncated` and `nextOffset`. |
+| `artifact_create` | Required `displayName` and `content`. Optional `base64`, `kind` and `mimeType`. | Write an artifact. Keep both `artifactId` and `versionId` for future reads. |
+| `apply_patch` | A `patch` string following the current tool's patch syntax. | Protected filesystem write. Check `applied` and `callId` against [patch history](/architecture/patch-history). |
+
+A projection such as `plain_text`, `pdf_text`, `thumbnail` or `json_summary` can differ from the original content. Pin a version when reproducibility matters. For a partial read, collect successive offsets for that same version before treating the document as complete. Decode base64 explicitly. See [artifact storage](/architecture/artifacts).
+
+### Prepare one write
+
+This validation example maps two fields to a tool contract. A real execution would ask for confirmation before creating the artifact. Validation creates no file.
+
+```json
+{
+  "formatVersion":1,
+  "definition":{
+    "id":"save-brief",
+    "inputSchema":{"type":"object","properties":{"draft":{"type":"string"}},"required":["draft"]},
+    "outputSchema":{"type":"object","required":["artifactId","versionId"]},
+    "graph":[{
+      "type":"tool","id":"save","toolId":"artifact_create",
+      "inputMapping":{
+        "type":"mapping","id":"file-args",
+        "mapConfig":{"displayName":{"value":"brief.txt"},"content":{"initData":true,"path":"draft"}}
+      },
+      "approval":{"question":"Save this brief in the thread?"}
+    }]
+  },
+  "inputData":{"draft":"Workshop at 10 AM."}
+}
+```
+
+The node selects the tool. A preceding mapping or its own `inputMapping` computes the arguments. The Gateway checks the operation against current authorization and the pinned contract. If a tool version changes, review its schemas and publish a compatible revision before running again.
+
+## Questions are typed data
+
+An `input` node suspends its branch and returns the submitted value. Use `input` for one line, `textarea` for longer text and `select` with `resumeSchema.enum` for choices. With no explicit answer schema the default is a string.
+
+```json
+{
+  "type":"input",
+  "id":"pick-owner",
+  "question":"Who will check this report?",
+  "description":"Choose the reviewer for case C-8.",
+  "control":"select",
+  "resumeLabel":"case-reviewer",
+  "resumeSchema":{"type":"string","enum":["Dana","Priya"]},
+  "suspendData":{"caseId":"C-8"},
+  "suspendSchema":{"type":"object","required":["caseId"]}
+}
+```
+
+`suspendData` is public information displayed with the suspension. Its optional schema is checked before publication. `resumeSchema` independently governs the answer. Keep private credentials out of both. An optional `expiresAt` uses an absolute Unix time in milliseconds. Review fixed deadlines before reusing a revision on a recurring trigger.
+
+### Deliver and answer a question
+
+1. The worker commits the pending suspension in the run snapshot. The Gateway projects open questions into the pending request system and thread timeline. Independent questions can be grouped. Eligible ancestor conversations may also see the request.
+2. Inspect `suspensions` for the ID, kind, step path, item, answer schema, deadline and allowed actions. Other branches may still run. Once only pending decisions remain, the run can be `suspended`.
+3. A client submits the answer through the question card. An agent given an explicit data answer can submit `workflow_run_resume` with the root ID, a fresh request ID, a `suspensionId` and `resumeData`. A unique pending `resumeLabel` can replace the suspension ID for data only.
+4. The service checks the current version and schema. An accepted answer releases that branch. During an operator pause the answer is recorded and dispatch waits for resume. Reopening the thread reconstructs outstanding questions. Unsent form drafts are local.
+
+```json
+{
+  "runId":"ROOT_RUN_ID",
+  "requestId":"answer-c8-001",
+  "resumeLabel":"case-reviewer",
+  "resumeData":"Dana"
+}
+```
+
+If two child frames are waiting on the same label, read the pending requests again and use the exact suspension ID. A plain resume supplies no answer.
+
+## Authorize an action
+
+Only a human can approve a protected invocation through the card. An answer of “yes” to an input node has no such effect. A tool's `approval` object requires a question and can include a description and expiry. `apply_patch` always requires a human decision.
+
+The action binds the run, revision, step path, tool ID, tool version and exact arguments. Repeated invocations also distinguish the particular call. A changed argument or fresh protected attempt requires its own decision. A human decision still leaves normal access checks in force.
+
+For a patch, the Gateway adds missing base-version guards before presenting the change. It rechecks the approved operation, file access, locks and base version at execution. If the file changed, inspect a fresh proposal. After an interruption the original call ID can identify an applied patch. An uncertain result becomes `outcome_unknown`. Check the destination before any further write.
+
+A decline records a decision. A declined run has `status=declined` and `stopReason=declined` with no failure path. Independent active work and decisions can finish. If another branch fails, the overall failure can take precedence while the declined step retains its own outcome. Completed writes remain in effect.
+
+Read `crates/workflows/src/program.rs` and `suspension.rs`, `crates/gateway/src/message/workflows.rs` and `crates/gateway/src/message/program_tools/workflow_patch.rs`.
+
+**Implementation test** · [A patch can be reconciled without applying it twice](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2510)

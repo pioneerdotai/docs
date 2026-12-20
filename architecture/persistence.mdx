@@ -65,6 +65,10 @@ Tasks have their own event stream. `AppendedTaskEvent` includes event id, task i
 
 The task projector maintains task read models: tasks, triggers, runs, dependencies, agent specs, deliveries, delivery attempts, write locks, and task trees.
 
+## Workflow persistence
+
+[Workflow execution](/architecture/workflows/execution) uses scoped `workflow_record` rows for revisions, run snapshots, events, command receipts and trigger state. The worker discovers active records and pending card updates. A version check covers the root and its child frames. [Journal readers](/architecture/workflows/observation) can reconnect independently of the live progress stream.
+
 ## Frozen context and compaction retention
 
 Native context compaction freezes the conversation and imported inputs used to build a summary. Checkpoints record which input ranges they consumed. The gateway retains frozen payloads while checkpoints or active readers need them, then releases them through bounded maintenance after no live dependency remains. Expired manifests keep structural metadata so the gateway can detect expiry, but exact replay from an expired input is no longer available.

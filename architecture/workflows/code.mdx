@@ -1,0 +1,88 @@
+---
+title: "Python and Node.js Execution"
+sidebarTitle: "Sandboxed code"
+description: "Follow a code step from syntax validation through a fresh MicroSandbox VM, scoped network access, JSON output, and teardown."
+---
+
+Use a `code` step for logic that benefits from a program, such as grouping records, checking a manifest or normalizing text. Use a [mapping](/architecture/workflows/data) for straightforward field selection. A code step runs on the Gateway's sandbox infrastructure. The user's desktop or mobile app only needs access to the conversation.
+
+## Check the runtime first
+
+Request `workflow_catalog` with `{"kind":"code"}` and inspect `code.available`, `languages` and resource settings. On a Mac the Gateway requires Apple silicon and macOS 26 or newer for these VMs. An unavailable runtime can prevent validation, publication and launch of code graphs. Existing revisions remain readable. Do not silently run the program in a host shell.
+
+Each node declares `id`, `type:"code"`, `language`, `source`, `inputSchema` and `outputSchema`. The compiler parses source with Tree-sitter and looks for credential references. It does not import packages, execute user code or prove that guest compilation will succeed.
+
+## A two-language boundary
+
+Send this complete object to `workflow_validate` on a supported Gateway. The first step trims strings and removes empty entries. The second keeps the first occurrence of each remaining value.
+
+```json
+{
+  "formatVersion":1,
+  "definition":{
+    "id":"clean-names",
+    "inputSchema":{"type":"array","items":{"type":"string"}},
+    "outputSchema":{"type":"object","required":["names","count"]},
+    "graph":[
+      {
+        "type":"code","id":"trim","language":"node",
+        "inputSchema":{"type":"array","items":{"type":"string"}},
+        "outputSchema":{"type":"array","items":{"type":"string"}},
+        "source":"const names = input_data.map(s => s.trim()).filter(Boolean); return names;"
+      },
+      {
+        "type":"code","id":"deduplicate","language":"python",
+        "inputSchema":{"type":"array","items":{"type":"string"}},
+        "outputSchema":{"type":"object","required":["names","count"],"properties":{"names":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"}}},
+        "source":"names = list(dict.fromkeys(input_data))\n{'names': names, 'count': len(names)}"
+      }
+    ]
+  },
+  "inputData":[" Dana ","","Priya","Dana"]
+}
+```
+
+An execution should pass `["Dana","Priya","Dana"]` between two fresh VMs and finish with `{"names":["Dana","Priya"],"count":2}`. Neither step needs the other interpreter's files or memory.
+
+| Language | Guest contract | Easy mistake |
+| --- | --- | --- |
+| `python` | CPython receives `input_data`. The final expression supplies the JSON result. | Ending with assignment or printing a value can leave a null result. |
+| `node` | An async function body receives `input_data`. Use an explicit `return`. The runtime supports `require` and dynamic imports for available modules. | Logging a value does not return it. The distroless image may lack a shell or package manager. |
+
+## Invocation lifecycle
+
+1. **Prepare.** The worker selects the mapped argument and checks the schema. The Gateway takes the execution security snapshot, joins the runtime supervisor and waits for startup recovery.
+2. **Provision.** Workflows and Apps share the private MicroSandbox installation and pinned runtime images. The Gateway prepares the selected image, binds permitted credentials and derives network policy. A new VM receives one vCPU and 512 MiB of memory. Host directories are not mounted.
+3. **Execute.** The guest receives serialized source, JSON input and authorized temporary routes through the execution payload. Within a loop, `PIONEER_WORKFLOW_ITERATION` identifies the iteration. `PIONEER_WORKFLOW_ATTEMPT` identifies the technical attempt. Counts start at one.
+4. **Report.** In a step without secrets, `emit({"progress":50})` sends a JSON value of up to 4096 bytes as a live `custom` part. Ordinary stdout and stderr are excluded from the recorded result. Use the language's return contract to provide the final JSON.
+5. **Tear down.** The Gateway closes credential routes and removes the VM on success, failure and cancellation. If removal fails it retries cleanup. A cancelled step still needs teardown. After shutdown, startup recovery clears abandoned workflow VMs before new work enters the runtime.
+6. **Commit.** The worker checks the output schema and records the result or error. Later stages consume the saved JSON. Temporary files, processes and installed packages do not survive into another invocation.
+
+## Files and artifacts
+
+Use `artifact_read` to retrieve an authorized version. Verify `base64` and `truncated` before interpreting `content`. For text you can return a new object with `displayName` and `content`, then pass it to `artifact_create`. Make any required review explicit on that tool step. A path on the host does not make the file available inside the VM.
+
+This Python fragment deliberately rejects incomplete or encoded content. It assumes the previous step returned the artifact read envelope.
+
+```python
+if input_data["base64"] or input_data["truncated"]:
+    raise ValueError("A complete text artifact is required")
+{"displayName": "clean.txt", "content": input_data["content"].strip()}
+```
+
+## Networking and credentials
+
+Ordinary outbound access follows the active network policy, including domain restrictions and denials. A code step cannot broaden it through a field in `requestContext`. Consult the [Secrets architecture](/architecture/secrets) for storage and authorization.
+
+- Use `secrets_list` for available metadata. Collect a missing credential before starting with `secrets_request` and the private form. Store only its name in the graph.
+- Literal lookups such as `secret_urls["REPORT_API"]` can be detected during parsing. For computed lookups declare every required name in the node's `secrets` array. Resolve missing or undeclared references during validation.
+- The guest receives temporary base URLs. Append the approved path and query to the matching route. The Gateway checks the destination, method, path and header before adding the credential to the HTTPS request. Upstream redirects are disabled.
+- Keep temporary URLs, tokens and sensitive response data out of outputs, progress, exceptions and artifacts. Live custom parts are suppressed on invocations with secrets. Limit the final result to what downstream steps need.
+
+## Failure boundaries
+
+A VM startup problem or guest exit code 75 can use a configured technical retry. An ordinary exception, invalid result or missing credential needs diagnosis. A guest may already have changed a remote system before losing its result. Check the original operation before considering another run. A recorded image digest also participates in [checkpoint reuse](/architecture/workflows/recovery).
+
+Inspect `crates/workflows/src/script.rs` and `program.rs`, plus `crates/gateway/src/message/apps/runtime/workflow.rs` and the adjacent guest, provisioning and credential modules. Repository examples include `manifest.json`, `group-issues.json` and `github.json` under `crates/workflows/examples`.
+
+**Implementation test** · [Guest execution returns a value and releases the VM](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/gateway/src/message/apps/runtime/workflow.rs#L240)

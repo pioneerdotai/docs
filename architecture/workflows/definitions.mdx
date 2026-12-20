@@ -1,0 +1,125 @@
+---
+title: "Workflow Definitions and Validation"
+sidebarTitle: "Definitions and validation"
+description: "Author a graph, inspect its compiled plan, publish a version, and safely edit or transfer it."
+---
+
+A workflow definition is a JSON document. The compiler resolves each input against the values available at that point in the graph. The same definition can be checked before saving, read back after publication and started many times with different inputs.
+
+## Validate a complete graph
+
+Send this object to `workflow_validate`. The graph asks for an audience and creates a brief without a model inside the run. The two schemas describe what the caller supplies and what a successful run must produce.
+
+```json
+{
+  "formatVersion": 1,
+  "definition": {
+    "id": "workshop-brief",
+    "description": "Workshop brief",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {"type": "string", "minLength": 1},
+        "owner": {"type": "string", "minLength": 1}
+      },
+      "required": ["topic", "owner"],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "topic": {"type": "string"},
+        "owner": {"type": "string"},
+        "audience": {"type": "string", "enum": ["team", "guests"]}
+      },
+      "required": ["topic", "owner", "audience"],
+      "additionalProperties": false
+    },
+    "graph": [
+      {
+        "type": "input",
+        "id": "audience",
+        "question": "Who will attend?",
+        "control": "select",
+        "resumeSchema": {"type": "string", "enum": ["team", "guests"]}
+      },
+      {
+        "type": "mapping",
+        "id": "brief",
+        "mapConfig": {
+          "topic": {"initData": true, "path": "topic"},
+          "owner": {"initData": true, "path": "owner"},
+          "audience": {"step": "audience", "path": ""}
+        }
+      }
+    ]
+  },
+  "inputData": {"topic": "Map reading", "owner": "Priya"}
+}
+```
+
+The expected plan has two nodes, `audience` and `brief`, and zero agents. The first step returns a string. Reading `inputData.owner` in the second step would look for a field on that string. `initData` still contains the original object. With the answer `team`, the expected final value is `{"topic":"Map reading","owner":"Priya","audience":"team"}`.
+
+Validation creates no run and presents no question. Remove `owner` from the sample input and validate again. The tool can return normally with `valid: false`, an `incompatible-schema` issue at `inputData`, and the expected and actual fields. Check `valid` before using `plan`.
+
+## Document contract
+
+| Field | Meaning |
+| --- | --- |
+| `formatVersion` | Envelope format, currently 1. This is separate from the revision assigned to a saved workflow. |
+| `definition.id` | Nonblank author ID. Also used to resolve local references in a bundle. |
+| `inputSchema` and `outputSchema` | Required JSON Schemas. Objects, arrays, scalars and null can cross a step boundary. Declare required keys explicitly. |
+| `graph` | Nonempty ordered array. Every node has a `type` and unique `id`. Keep IDs stable across edits, including branch and mapping IDs. |
+| `description` and `metadata` | Optional explanation and a JSON object for descriptive data. Metadata can also live on steps and travels with exports. |
+| `requestContextSchema` and `stateSchema` | Optional constraints on run context and state. Individual steps can add entry checks. |
+| `retryConfig` | Additional attempts and delay policy for eligible failures. [Retry rules](/architecture/workflows/composition#retries-and-iterations) |
+
+For a large document, pass `definitionRef` with an immutable `artifactId` and `versionId` instead of inline `definition`. A local file path cannot substitute for that pair. For a graph with new dependencies, use [a bundle](/architecture/workflows/composition#publish-related-definitions-together). Choose a single source per request.
+
+## What compilation checks
+
+1. Parse the document and check the version, node forms, IDs, nesting and required fields. `workflow_catalog` with `kind=schema` exposes the current `definitionSchema`.
+2. Track available symbols in graph order. Compile field references and templates against earlier outputs. A branch cannot read an unfinished sibling. Build the joined output shape before compiling later steps.
+3. Resolve child dependencies, classifier references, authorized tool contracts and runtime requirements. Check input compatibility and the final output contract. Supplied test values exercise input, context and initial state checks.
+4. Return a plan or diagnostics. Validation cannot prove which answer a person will give, which model output will arrive, whether a service will be reachable or whether access will still be valid at launch.
+
+| Read from validation | How to use it |
+| --- | --- |
+| `draftHash` | Match the response to the submitted arguments, including sample data or artifact reference. Object key order is normalized. |
+| `issues`, `warnings`, `truncated` | Read each code and path, affected step, reference, expected and actual types, and suggestion when available. Resolve the cause and validate again. |
+| `plan.steps`, `stepOutputs` and `finalOutput` | Check execution order and the schema expected at each boundary. |
+| `plan.connections` | Trace a target to its sources and transformation. `via` records the form of a reference. A positional reference can change meaning when reordered. |
+| `plan.stepMetadata`, `requires`, `scorers` and block summaries | Inspect descriptive fields, dependencies, score sources, concurrency and repetition. |
+
+## Publication and launch
+
+For `workflow_create` keep `formatVersion` and `definition`, remove the validation sample from the top level and add a fresh `requestId`. Omitting `start` saves only. To save and start together, put `inputData` and any `requestContext`, `initialState`, `resourceId`, `startPaused` or `perStep` options under `start`. Check the returned IDs.
+
+For an existing revision use `workflow_run`. Replace sample IDs with values from the saved workflow and issue a new request ID.
+
+```json
+{
+  "requestId": "start-brief-001",
+  "workflowId": "WORKFLOW_ID",
+  "revision": 1,
+  "inputData": {"topic": "Map reading", "owner": "Priya"},
+  "startPaused": true
+}
+```
+
+This creates a real run at checkpoint zero. The first question appears only after [resume](/architecture/workflows/execution#pause-and-step-through). A successful save alone creates no run. The worker checks actual outputs again at execution time.
+
+## Edit, compare and restore
+
+Read `workflow_get` for the chosen revision. Keep the complete definition, optional fields and IDs. Compare `revision` with `headRevision`. The returned graph and connections help a client display data flow, while the definition preserves literal values and authored templates. A normalized mapping can come back as an object. Respect `readOnly` and current `availableActions`.
+
+Validate an edit with `workflowId` and `expectedRevision` together. Send the full replacement to `workflow_update` with both fields and a new request ID. An unchanged definition can keep its revision. On `revision_conflict`, reload the head, reconcile both sets of edits, revalidate and submit a new command. A run created on the old revision keeps its original graph.
+
+- Use `workflow_get` with `view=compare`, `revision` and `otherRevision` to inspect changed JSON Pointer paths and dependency pins. To restore old behavior, publish a reviewed revision against the current head.
+- Use `workflow_create.cloneFrom` with a saved ID and revision to create an independent copy of the pinned graph. Check the new IDs before starting it.
+- Use `workflow_get` with `view=export` and a revision for a portable bundle. Inspect literals, metadata and source code before sharing. Validate against resources in the destination and import with `workflow_create`. Runs, schedules, credentials and execution grants stay behind.
+- Use `workflow_update` with `archived` to change availability. Review active runs, pinned callers and schedules independently. Archiving preserves history. [Run cleanup](/architecture/workflows/observation#retention) has separate permissions and consequences.
+
+Implementation paths in `crates/workflows/src` include `syntax.rs`, `schema.rs`, `graph.rs`, `issue.rs`, `bundle.rs`, `transfer.rs` and `service.rs`. The repository fixtures in `crates/workflows/examples` include both definitions and bundles. Wrap each using the correct command envelope.
+
+**Implementation test** · [Invalid dependencies leave no partially published bundle](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L3426)

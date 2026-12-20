@@ -1,0 +1,130 @@
+---
+title: "Data Flow, Context, and State"
+sidebarTitle: "Data and state"
+description: "Trace a field from input to output and understand what a later step, branch, child, or retry can see."
+---
+
+The graph moves JSON values. At the start of a run the first step receives the supplied input. Each subsequent top-level step receives the preceding stage's value. Earlier results remain addressable by ID. Passing a value to a step and saving a mutable value for later use are separate operations.
+
+## Six sources of data
+
+| Source | Lifetime | Example |
+| --- | --- | --- |
+| `initData` | Initial input of this workflow invocation | The original customer message after several transformations |
+| `inputData` | Current argument before a local mapping | The preceding classifier response, or the current loop value |
+| `stepResults` | Available completed outputs in this graph | The summary produced by `extract` |
+| `requestContext` | Caller-supplied values for this run, default `{}` | Language or project code |
+| `systemContext` | Read-only facts provided by Pioneer | Trigger kind, attempt, runtime and time |
+| `state` | Working value initialized from `initialState`, default `{}` | An array of accepted reviews |
+
+Supply `inputData`, `requestContext` and `initialState` alongside each other on a run. A new run starts with its own values. For cross-run data, read a saved artifact or another authorized source explicitly. A caller-provided field called `principal` or `permissions` cannot change a grant.
+
+## Mapping syntax
+
+A `mapping` with `mapConfig` builds an object. Each field takes one source. A mapping with `source` returns a whole value, which can be an array, scalar or null. Use exactly one form. This example assumes that a step called `extract` already returned a summary.
+
+```json
+{
+  "type": "mapping",
+  "id": "prepare-review",
+  "mapConfig": {
+    "case": {"initData": true, "path": "caseId"},
+    "priority": {"inputData": true, "path": "priority"},
+    "summary": {"step": "extract", "path": "summary"},
+    "language": {"requestContextPath": "language"},
+    "source": {"systemContextPath": "trigger.kind"},
+    "reviewCount": {"statePath": "count"},
+    "send": {"value": false},
+    "heading": {"template": "Case ${initData.caseId} — ${stepResults.extract.summary}"}
+  }
+}
+```
+
+| Form | Behavior |
+| --- | --- |
+| `"path": ""` | Select the complete value. |
+| `"path": "issues.0.title"` or `"path": "/issues/0/title"` | Navigate a dotted path or JSON Pointer. In a pointer, escape `~` as `~0` and `/` as `~1`. |
+| `"path": ["fields","a.b",0]` | Read an exact key containing a dot, then the first array item. |
+| `{"value":42}` | Supply a fixed typed value. |
+| `{"template":"ID ${inputData.id}"}` | Interpolate once into text. Null becomes empty text. Use dollar braces. |
+| `{"step":["primary","backup"],"path":"text"}` | Select the first completed non-null output in the declared priority order, then look up `text`. |
+
+A direct reference preserves the JSON type. A present null differs from a missing field. A missing path fails a mapping. The priority list accepts false, zero, an empty string or an empty object. If the selected object lacks `text`, lookup fails there. The engine does not keep searching for another object with that key.
+
+### Local input mapping
+
+An `agent`, `classifier`, `tool`, `code`, `workflow` or `state` step can select its own input. Use a complete mapping node with its own unique ID in `inputMapping`. This fragment passes a single value to the enclosing step.
+
+```json
+{
+  "inputMapping": {
+    "type": "mapping",
+    "id": "select-first",
+    "source": {"inputData": true, "path": ["issues", 0]}
+  }
+}
+```
+
+The local mapping belongs to the enclosing operation. A standalone mapping advances the main sequence and creates its own stage boundary. For a branch, select data before its executor runs. For an agent, include task instructions and any evidence it needs. A reference to a file in chat is insufficient.
+
+## System context by lifetime
+
+| Section | Contents |
+| --- | --- |
+| `workspace`, `conversation` | Scope and originating conversation resolved by the Gateway |
+| `workflow`, `run` | Pinned workflow and revision, local and root run identity, start and parent or source details when applicable |
+| `trigger` | Original start kind and occurrence metadata. A Task created internally does not turn a webhook start into a timer start. |
+| `step` | ID, path, type, one-based attempt, optional one-based iteration and zero-based item index |
+| `execution` | Available executor facts such as provider and model, tool ID, or language and image digest |
+| `time` | One observation for the attempt, including local date and UTC offset |
+
+For a scheduled report use `{"systemContextPath":"time.date"}` to read the attempt's date. Recovery preserves that observation. A retry or subsequent step can see a later date. `run.startedAt` stays fixed. Compare these fields before diagnosing a report that crossed midnight. Incoming POST bodies and event details are [trigger input](/architecture/workflows/triggers#payloads), separate from the trigger's identity.
+
+## Mutating state
+
+The following complete validation request counts a review. The state step receives the number 1, increments the counter and passes **1** downstream. The mapping explicitly reads the updated counter, which should be **3**. The report still has the original case ID.
+
+```json
+{
+  "formatVersion": 1,
+  "definition": {
+    "id": "review-count",
+    "inputSchema": {"type":"object","properties":{"caseId":{"type":"string"}},"required":["caseId"]},
+    "stateSchema": {"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]},
+    "outputSchema": {"type":"object","required":["caseId","total"]},
+    "graph": [
+      {
+        "type":"state","id":"count-review","action":"increment","path":"count",
+        "inputMapping":{"type":"mapping","id":"one","source":{"value":1}}
+      },
+      {
+        "type":"mapping","id":"report",
+        "mapConfig":{"caseId":{"initData":true,"path":"caseId"},"total":{"statePath":"count"}}
+      }
+    ]
+  },
+  "inputData":{"caseId":"C-8"},
+  "initialState":{"count":2}
+}
+```
+
+| Action | Change at the destination path |
+| --- | --- |
+| `set` | Replace the destination with the mapped value. |
+| `merge` | Extend an object with the input object's fields. A new field value replaces the old value at that key. |
+| `append` | Add the input as one array element. Passing an array appends that array as an element. |
+| `increment` | Add a number. Check the numeric type and range. |
+
+The last three operations initialize a null destination as an empty object, empty array or zero respectively. An incompatible existing value can fail the step. The workflow schema checks initial and committed state. A step's `stateSchema` and `requestContextSchema` apply at entry. For a loop, attach them to its body.
+
+## What becomes visible after a join
+
+Branches read the same initial snapshot. The join applies changes in declaration order or item index order, even when completion order differs. A failed join discards pending state changes. External writes already completed by a branch remain in effect. Two branches appending A and B therefore produce A then B when declared in that order. Two replacements at one path can overwrite each other. Use separate paths or combine once after the join.
+
+Inline items inherit the request and state. A named workflow can receive explicitly mapped `requestContext` and `initialState`. Its result and the state changes reaching the parent join have separate roles. See [child frames](/architecture/workflows/composition).
+
+Use `includeState=true` on a run or result read. Optionally select top-level keys with `stateKeys`. This requires result access and reports current committed state even for a request about an early step. To preserve an intermediate value for later inspection, return it in that step's output.
+
+Source paths under `crates/workflows/src` include `context.rs` for state and observations, `graph.rs` for mappings, `predicate.rs` for comparisons and `batch.rs` for joins.
+
+**Implementation test** · [Branch selection precedes field lookup](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4658)

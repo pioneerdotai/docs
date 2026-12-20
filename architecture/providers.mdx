@@ -59,6 +59,10 @@ Model listing returns normalized `ProviderModelInfo` records. Besides ids, names
 
 CLI-backed runtimes such as Codex CLI are excluded from this crate. They are process/session integrations documented in [CLI Runtime Architecture](/architecture/cli-runtime).
 
+## Decision models
+
+A [workflow classifier](/architecture/workflows/decisions) selects a model for the Decision operation. The provider layer combines native capability evidence and compatible structured Chat models for the current connection. The Gateway pins the protocol at admission. Provider adapters decode the answers and report operation-specific usage.
+
 ## Request shape
 
 The common `ChatRequest` includes:

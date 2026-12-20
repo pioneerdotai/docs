@@ -1,0 +1,117 @@
+---
+title: "Collections, Nested Workflows, and Loops"
+sidebarTitle: "Collections and loops"
+description: "Publish reusable child graphs, control parallelism, preserve result order, and separate a new iteration from a retry."
+---
+
+Choose `parallel` for a fixed set of different jobs. Choose `foreach` for one operation over a list whose size is known only at runtime. Choose `loop` when each execution needs the previous answer. Choose `workflow` when the operation itself has several stages.
+
+## Publish related definitions together
+
+This `workflow_validate` request contains a root workflow and a local dependency. It requires no saved IDs or model. The child formats one numeric reference. The root accepts an array and calls that child up to twice concurrently.
+
+```json
+{
+  "formatVersion": 1,
+  "bundle": {
+    "root": {
+      "id": "label-batch",
+      "inputSchema": {"type":"array","items":{"type":"integer"}},
+      "outputSchema": {"type":"array","items":{"type":"object","required":["label"]}},
+      "graph": [{
+        "type":"foreach","id":"requests","opts":{"concurrency":2},
+        "step":{"type":"workflow","id":"call-label","workflowId":"label-one"}
+      }]
+    },
+    "workflows": [{
+      "id": "label-one",
+      "inputSchema": {"type":"integer"},
+      "outputSchema": {"type":"object","properties":{"label":{"type":"string"}},"required":["label"]},
+      "graph": [
+        {"type":"mapping","id":"wrap","mapConfig":{"n":{"inputData":true,"path":""}}},
+        {"type":"mapping","id":"format","mapConfig":{"label":{"template":"Request #${inputData.n}"}}}
+      ]
+    }]
+  },
+  "inputData": [3, 1]
+}
+```
+
+An execution should return `[{"label":"Request #3"},{"label":"Request #1"}]`, even if request 1 finishes first. Validation only compiles the package. For publication use the same `bundle` in `workflow_create`, add a fresh `requestId` and move the sample into `start.inputData` only if execution is intended.
+
+### Resolution and revision pins
+
+- The compiler resolves local keys against `bundle.workflows`, follows dependencies and rejects cycles. Each child has its own step namespace. A local `classifierId` can similarly reference a reusable classifier.
+- For an existing resource use a saved `workflowId` and optionally a numeric `revision`. A new unversioned reference resolves at publication. Previously saved parents retain the selected revision.
+- Editing a parent without changing a call preserves its pin. Set an explicit revision to move it. To change an existing child in the same update use an entry with `workflowId`, `expectedRevision` and `definition`. Include the parent's expected revision too.
+- Scope checks, expected heads, revisions, command receipt, associated grants and an optional first run participate in one transaction. If a dependency conflicts, reconcile before publishing again.
+
+## Frames and concurrency
+
+A named call supplies the child's input, optionally maps its `requestContext` and `initialState`, and returns the child's final output. An inline item uses a one-step plan. The item's initial input is that item. Map any other required data deliberately. An empty array finishes with `[]`.
+
+`opts.concurrency` defaults to 1. Set a positive integer or a mapping reference such as `{"requestContextPath":"width"}`. The worker resolves the width when opening the batch. An open item occupies its slot while waiting for an answer. With width 2 and two unanswered items, a third item can be waiting for capacity even if no model is executing.
+
+The root stores a flat table of child frames. Each tracks its local checkpoint, attempts, dispatch markers, deadlines and suspensions. A change to a child shares the root's version check and event sequence. The worker can reconstruct the tree after a restart. A root pause or cancellation can therefore stop further admission across all descendants.
+
+Use `workflow_run_get` with `withNestedWorkflows=true` for immediate children. Inspect `calls` and the `steps` view's `call.items` for item index, pinned target, status and `childRunId`. Read a child by its ID. Direct control commands and questionnaire answers to the root. A [fork of one item](/architecture/workflows/recovery#choose-the-boundary) can retain compatible, successful neighbors.
+
+## Post-test loops
+
+A loop executes its body at least once. After a successful, schema-valid result the worker evaluates the predicate. `inputData` now refers to that result. `initData` still refers to the invocation's initial input. The predicate can also refer to the current body result and earlier steps.
+
+| `loopType` | Predicate true | Predicate false |
+| --- | --- | --- |
+| `dountil` | Return the result | Feed the result into the next iteration |
+| `dowhile` | Feed the result into the next iteration | Return the result |
+
+Here a simulated probe stops on success or after three checks. This request requires an available Node.js runtime.
+
+```json
+{
+  "formatVersion":1,
+  "definition":{
+    "id":"bounded-check",
+    "inputSchema":{"type":"object"},
+    "outputSchema":{"type":"object"},
+    "graph":[{
+      "type":"loop","id":"repeat","loopType":"dountil",
+      "step":{
+        "type":"code","id":"probe","language":"node",
+        "inputSchema":{"type":"object"},"outputSchema":{"type":"object"},
+        "source":"const count = input_data.count + 1; return { ...input_data, count, ready: count >= input_data.passAt };"
+      },
+      "predicate":{"op":"or","args":[
+        {"op":"truthy","value":{"path":"inputData.ready"}},
+        {"op":"gte","left":{"path":"inputData.count"},"right":{"literal":3}}
+      ]}
+    }]
+  },
+  "inputData":{"count":0,"passAt":4}
+}
+```
+
+The expected final value has `count=3` and `ready=false`. The loop fulfilled its stop condition, although the probe never passed. If readiness is mandatory, add a subsequent guard. Later stages select `repeat` as the result ID. Preserve fields such as `passAt` on each pass. The body must accept its own output when it repeats.
+
+## Retries and iterations
+
+A new iteration uses the previous successful output. A technical retry reuses the failed attempt's input and iteration, creates a fresh invocation and increments `attemptNo`. A new iteration starts again at attempt 1.
+
+```json
+{"retryConfig":{"attempts":2,"delay":1000,"backoff":"exponential"}}
+```
+
+Place this field on the definition. It allows up to three total attempts, with one and two seconds before the additional attempts. Defaults are zero additional attempts, zero delay in milliseconds and `fixed` backoff. An explicit body `retries` count takes precedence over the loop's count and then the workflow default. Zero disables inherited retries.
+
+| Condition | How to handle it |
+| --- | --- |
+| Transient tool or provider failure, eligible Task timeout, VM start failure or guest exit 75 | May consume the configured retry budget. Check `retryAt`. |
+| Invalid output, denial, quota exhaustion, ordinary script exception or cancellation | Diagnose the specific cause. A larger retry budget alone will not repair it. |
+| Uncertain external outcome | Verify the destination before attempting another write. |
+| Protected action repeated | Each new invocation needs its own approval. |
+
+Inspect `repetitions` in the summary and `repetition` on step and event records. A loop address contains the loop ID, one-based iteration and body ID. Check `predicateResult`, `matchedConditions`, `attemptNo`, `retryAt` and `exitReason`. One completed loop contributes one outer stage. Restarting at that stage starts the loop over.
+
+Implementation paths in `crates/workflows/src` are `bundle.rs`, `batch.rs`, `repeat.rs` and `fork.rs`.
+
+**Implementation test** · [Items answered in reverse order preserve their identities](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L3472)

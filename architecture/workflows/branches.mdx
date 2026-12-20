@@ -1,0 +1,130 @@
+---
+title: "Branches, Predicates, and Early Exits"
+sidebarTitle: "Branches and guards"
+description: "Choose sequential or parallel execution, evaluate conditions, and handle missing values, skips, and early stops."
+---
+
+A graph is an ordered array of stages. For A followed by B, B reads A's result unless it selects another source. Use a block when several steps should see the same incoming value. Following stages receive the block's joined output.
+
+## Where each node can run
+
+| Node type | Main sequence | Branch of `parallel` or `conditional` | Body of `loop` or `foreach` |
+| --- | --- | --- | --- |
+| `agent`, `classifier`, `tool`, `code`, `workflow` | Yes | Yes | Yes |
+| `input`, `state`, `sleep`, `sleepUntil` | Yes | Yes | Yes |
+| `loop`, `foreach` | Yes | Yes | No |
+| `mapping` | Yes | Use a supported step's `inputMapping` | Use a supported step's `inputMapping` |
+| `parallel`, `conditional` | Yes | No | No |
+| `bail`, `tripwire` | Yes | No | No |
+
+Use a [pinned child workflow](/architecture/workflows/composition#publish-related-definitions-together) to put a multi-stage sequence behind one branch or item. Every node has its own ID. Earlier outputs become addressable after their stage. Siblings cannot depend on one another while the block is open.
+
+## Parallel work
+
+```json
+{
+  "type": "parallel",
+  "id": "review",
+  "steps": [
+    {"type":"agent","id":"dates","agentId":"Check the dates against the notes"},
+    {"type":"agent","id":"owners","agentId":"Find commitments without owners"}
+  ]
+}
+```
+
+Both agents receive the same input unless each selects a local mapping. With default agent results the next stage receives `{"dates":{"text":"…"},"owners":{"text":"…"}}`. A later mapping can read `{"step":"owners","path":"text"}` directly. Parallel admission permits independent work. Available resources, approval and Task policies can still limit concurrency.
+
+On a failure the worker stops admitting further work for that block. Already accepted work can finish. Results are checkpointed independently. If several branches fail, definition order determines the primary error. Inspect each step before retrying a block with external writes. Avoid concurrent edits to the same file.
+
+## Conditional work
+
+Each `steps[i]` has one `predicates[i]`. Every match runs. The following validation request asks for one decision when urgency is high and another when a report includes sensitive information.
+
+```json
+{
+  "formatVersion": 1,
+  "definition": {
+    "id": "incident-checks",
+    "inputSchema": {
+      "type":"object",
+      "properties":{"priority":{"type":"integer"},"sensitive":{"type":"boolean"}},
+      "required":["priority","sensitive"]
+    },
+    "outputSchema":{"type":"object"},
+    "graph":[{
+      "type":"conditional","id":"checks",
+      "predicates":[
+        {"op":"gte","left":{"path":"inputData.priority"},"right":{"literal":3}},
+        {"op":"truthy","value":{"path":"inputData.sensitive"}}
+      ],
+      "steps":[
+        {"type":"input","id":"escalation","question":"Who owns escalation?"},
+        {"type":"input","id":"privacy","question":"What must be removed?"}
+      ]
+    }]
+  },
+  "inputData":{"priority":3,"sensitive":true}
+}
+```
+
+| Priority | Sensitive | Keys in the completed result |
+| --- | --- | --- |
+| 1 | false | Empty object `{}` |
+| 3 | false | `escalation` |
+| 1 | true | `privacy` |
+| 3 | true | Both keys, regardless of answer order |
+
+An unselected branch is skipped. Its key is absent. A skipped branch can count toward progress. To create exclusive routing, use mutually exclusive conditions. For a fallback, negate the union of the other conditions. A final predicate that is always true would also execute on every successful match.
+
+## Predicate language
+
+An operand is a scalar `literal` or a reference such as `{"path":"inputData.priority"}`. Paths can start with `initData`, `inputData`, `stepResults.ID`, `requestContext`, `systemContext` or `state`. Context operands also accept `requestContextPath`, `systemContextPath` or `statePath`. The `length` of an array is available to predicates.
+
+| Operators | Required arguments | Semantics |
+| --- | --- | --- |
+| `eq`, `ne` | `left`, `right` | Compare scalar values without string-to-number conversion. Both operands must resolve, including for `ne`. |
+| `gt`, `gte`, `lt`, `lte` | `left`, `right` | Compare two numbers or two strings. Strings use UTF-16 code unit order. Mixed or missing operands fail the test. |
+| `exists`, `notExists` | A path string in `path` | Test presence. A present null exists. |
+| `truthy`, `falsy` | `value` | Missing, null, false, zero and empty text are falsy. Empty arrays and objects are truthy. |
+| `in`, `notIn` | `value`, nonempty scalar array `set` | Test membership. A missing value fails `in` and passes `notIn`. |
+| `and`, `or` | Nonempty predicate array `args` | Test all or any, short-circuiting in order. |
+| `not` | One predicate in `arg` | Invert its result. |
+
+Compare individual fields of objects. The evaluator uses identity for containers and numeric comparisons use floating point. Carry long identifiers as strings. Check presence before using a negative condition to authorize a sensitive route.
+
+The following predicate requires a recorded category and one of two allowed values. A [Decision refusal](/architecture/workflows/decisions) lacks the choice field.
+
+```json
+{
+  "op":"and",
+  "args":[
+    {"op":"exists","path":"inputData.answers.topic.choice"},
+    {"op":"in","value":{"path":"inputData.answers.topic.choice"},"set":["billing","delivery"]}
+  ]
+}
+```
+
+## Early completion and protective stops
+
+```json
+[
+  {
+    "type":"tripwire","id":"protect",
+    "predicate":{"op":"truthy","value":{"path":"inputData.sensitive"}},
+    "reason":"Remove sensitive fields before export","retry":false
+  },
+  {
+    "type":"bail","id":"use-cache",
+    "predicate":{"op":"exists","path":"inputData.cachedReport"},
+    "output":{"inputData":true,"path":"cachedReport"}
+  }
+]
+```
+
+These two stages illustrate ordering. The protection check runs before cache reuse. A false predicate passes the input through unchanged. A matching `bail` returns its selected value, or its input by default, after checking the final output schema. A present but null report can therefore fail a non-null output schema.
+
+A matching `tripwire` stops with its own status. Inspect the cause, including `stepId`, `reason`, optional `processorId`, `metadata` and `retry` hint. A hint schedules no work. A child tripwire can propagate through a join. An early success completes the workflow invocation that contains it. Neither operation reverses earlier writes.
+
+See `crates/workflows/src/graph.rs` for allowed nesting, `predicate.rs` for exact operator behavior, and `worker.rs` for branch completion and error selection.
+
+**Implementation test** · [An in-flight failure remains visible after a sibling declines](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L2375)

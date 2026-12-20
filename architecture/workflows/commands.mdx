@@ -1,0 +1,128 @@
+---
+title: "Workflow Command Reference"
+sidebarTitle: "Command reference"
+description: "Look up the workflow tools, request envelopes, access checks, time units, and diagnostic fields used by an authenticated client."
+---
+
+These are Pioneer tool names. A thread agent can call them on the user's behalf. CLI or MCP adapters may qualify names with a server prefix. Use the actual declarations in the current session. Send these argument objects through the tool interface. [Webhook delivery](/architecture/workflows/triggers#webhook-admission) has a separate HTTP contract.
+
+## Find a starting point
+
+| Goal | Minimum sequence |
+| --- | --- |
+| Review a design only | `workflow_catalog` → `workflow_validate` |
+| Save for later | Validate → `workflow_create` without `start` → `workflow_get` |
+| Start one saved version | `workflow_get` → `workflow_run` → `workflow_run_wait` → `workflow_run_result` on success |
+| Locate an existing result | `workflow_list` → `workflow_run_get` → `workflow_run_result` |
+| Change a saved process | Read head → validate edit → `workflow_update` → compare revisions and review triggers |
+| Run a corrected tail | Read steps → `workflow_run_fork` preview → review effects → confirm with the returned hash |
+
+The core catalog lists 16 workflow commands. Two additional launch discovery tools reuse the Tasks and Threads catalogs. Direct workflow tools and credential helpers have separate contracts.
+
+## Discovery
+
+| Tool | Arguments and response |
+| --- | --- |
+| `workflow_catalog` | Omit arguments for a summary. Select `kind` below. Use `query`, `ids`, `provider` or `cursor` where supported. |
+| `workflow_start_options` | Optional `limit` and `cursor`. Read authorized identities and execution profiles. |
+| `workflow_identity_models_list` | Required `identityId`. Keep identity and limit fixed while following the cursor. Read the model's available reasoning options. |
+
+| Catalog kind | What to inspect |
+| --- | --- |
+| `schema` | `definitionSchema`, allowed node forms, numbers, references and nested fields |
+| `steps`, `agents`, `input`, `conditional`, `state`, `foreach`, `loop` | Graph vocabulary, examples of roles, control flow, mapping sources and predicates |
+| `tools`, `code` | Available program contracts, effects, language support and runtime availability |
+| `decisions` with `provider` | Decision models, protocols and capabilities |
+| `classifiers`, `workflows` | Reusable resources and revision selections |
+| `triggers` | Start rules, event names, sample trigger objects and supported actions |
+| `example` with `query` | Ready-to-adapt create request. Inspect its `start` before use. |
+
+Example queries include `product` for branching, `input` for grouped questions, `classify` for named decisions, `batch` for a local bundle, `recheck` for a loop, `timers` for waits, `manifest` for two runtimes, `group-issues` for Python and `github` for a credentialed request. Remove the sample request ID and start envelope when adapting an example for validation. Move any test inputs to the top level. Running a sample can incur charges or invoke external services.
+
+## Definitions and runs
+
+| Tool | Request and behavior |
+| --- | --- |
+| `workflow_validate` | `formatVersion` and one of `definition`, `definitionRef` or `bundle`. Optional `inputData`, `requestContext` and `initialState`. For edits include `workflowId` and `expectedRevision` together. Check `valid`, issues, warnings and plan. |
+| `workflow_create` | `formatVersion`, `requestId` and a definition source or `cloneFrom`. Optional `start` must contain `inputData`. Read back the saved ID and revision. |
+| `workflow_get` | `workflowId`. Default `view=definition`, optionally at `revision`. Other views are `summary`, `history`, `compare` with `otherRevision`, and `export`. |
+| `workflow_list` | List definitions, one workflow's runs or `view=runs` or `stats`. Supports history filters, field selection and pagination as appropriate. |
+| `workflow_update` | `workflowId`, `expectedRevision` and `requestId`. Choose a complete versioned replacement, `archived`, `deleteRunId` or `pruneBefore`. Keep cleanup separate from edits. |
+| `workflow_run` | `workflowId`, `revision`, `inputData` and `requestId`. Optional `requestContext`, `initialState`, `resourceId`, `startPaused` and `perStep`. |
+| `workflow_run_fork` | `sourceRunId`, `revision`, `checkpointId` and `targetPath`. Optional `overrides`, `childRunId`, `itemIndex` and `perStep`. [Preview, then confirm](/architecture/workflows/recovery#preview) with `requestId` and `previewHash`. |
+
+## Automation and control
+
+| Tool | Request and behavior |
+| --- | --- |
+| `workflow_schedule_list` | Optional `workflowId`, `scheduleId` and `cursor`. Use `view=detail` for the selected binding or `view=history` for its occurrences. |
+| `workflow_schedule_set` | `workflowId`, `action` and `requestId`. Create with `revision` and `trigger`. For later mutations select `scheduleId` and optionally guard with `expectedGeneration`. [Action reference](/architecture/workflows/triggers#operator-commands-and-races). |
+| `workflow_run_get` | `runId` with optional `view=steps`, `events` or `diagnostics`. Supports projection, paging, children, state and usage. |
+| `workflow_run_wait` | `runId`. Select `completion`, `progress`, `events` or `stream`. Supply observation cursors for changes and optionally `timeoutMs`. [Cursor rules](/architecture/workflows/observation#reconnect-to-the-journal). |
+| `workflow_run_result` | `runId` and optional `stepPath`. Inspect `includeInput`, `includeUsage`, `includeState`, `stateKeys` and `cursor` when needed. |
+| `workflow_run_pause` | Root `runId` and `requestId`. Wait for the pause to take effect. |
+| `workflow_run_resume` | `requestId` plus a root run and pause options, an addressed data reply, or a [recovery request](/architecture/workflows/recovery#recheck-active-work) by run or workflow. |
+| `workflow_run_cancel` | Root `runId`, `requestId` and optional `reason`. Inspect the resulting status and any uncertain effects. |
+
+## Scope, access and command identity
+
+The adapter creates `WorkflowService` with an authenticated `Host`, `Origin` and allowed operations. The agent adapter requires a live turn. Workspace, root conversation and acting principal come from the server. The service authorizes reads, mutations, receipt replay and subsequent pages against current access.
+
+| Capability boundary | Examples |
+| --- | --- |
+| Task creation and scheduling | Create, update, run, fork and schedule mutations. A fork also needs result access. |
+| Result reading | Discovery and run reads. Sensitive details such as state, input, usage and streaming require result access. Linked Tasks have their own checks. |
+| Task control | Pause and resume use schedule management authorization. Cancellation checks the cancellation action. |
+| Other resources | Artifact permissions, available program tools, network policy and credential scopes are checked separately. Cleanup requires update, cancellation and result access. |
+
+The receipt key is scoped to the workspace, root and principal plus `requestId`. The signature includes the operation name and arguments with object keys sorted. Use a fresh ID per logical change across operations. If a reply is lost, retry the same operation with identical arguments and ID. A changed request using that ID produces `request_conflict`. Check the previous receipt before submitting an independent operation.
+
+### Version fields and their purpose
+
+| Field | Protects or identifies |
+| --- | --- |
+| `formatVersion` | Definition envelope format |
+| `revision` / `expectedRevision` | Immutable workflow selection / head observed before an edit |
+| `sequence` / `expectedSequence` | Run tree snapshot and event position / observed pause before advancing |
+| `generation` / `expectedGeneration` | Trigger configuration / observed configuration before an edit |
+| `draftHash` | Submitted validation arguments, including samples |
+| `previewHash` | Reviewed continuation plan, checked again at confirmation |
+| `versionId` | An artifact version, independent of the workflow revision |
+
+## Units and indexes
+
+| Unit | Fields |
+| --- | --- |
+| Unix seconds | `scheduledAt`, `intervalAnchorAt`, recurring `endAt`, `nextFireAt` |
+| Unix milliseconds | `expiresAt`, `wakeAtMs`, `fromDate`, `toDate`, `pruneBefore`, `readAtMs` and observed step timestamps |
+| Durations in milliseconds | `sleep.duration`, `retryConfig.delay`, `timeoutMs`, `durationMs` |
+| Other time formats | `intervalSeconds` in seconds, `sleepUntil.date` in RFC 3339, cron in an IANA time zone |
+| Zero-based | Array and `itemIndex` positions, score levels, checkpoint zero before the first stage |
+| One-based | Technical attempts and loop iterations. Inherited work carries attempt zero. |
+
+## Trace a problem from the thread
+
+First check the operation result. A successful validation call may report an invalid draft. A successful create can save without starting. A successful start acknowledges admission. A successful wait can report a suspension. Read the run's actual status and stored result before reporting completion.
+
+| Symptom | Evidence to collect |
+| --- | --- |
+| Unexpected data | Pinned revision, field connections, original run input, actual step argument and preceding output |
+| Multiple actions | Matched predicates, branch IDs, iteration and attempt numbers, trigger occurrences and logical request IDs |
+| No progress | Wake or retry deadline, pending suspensions, requested pause, open Tasks, pending calls and reconciliation status |
+| Missing result | Step status, `bindingRestricted`, `input_unavailable`, skipped IDs and available result pages |
+| Inconsistent client history | Root sequence, `throughSequence`, cursor reset and latest durable snapshot |
+| Uncertain external change | Invocation ID, destination receipt, patch history or another independent record of the effect |
+
+## When extending the engine
+
+Trace a proposed change through the public contract and the existing run lifecycle. For a new operation, first decide whether an existing program tool, a classifier or a child workflow already expresses it.
+
+1. Check the request schema, catalog and compiler together. Describe accepted positions, local mappings, input and output types, validation diagnostics and what older readers can display.
+2. Identify the owner of the effect. Put provider details in the provider adapter and resource access in the authenticated host. Define the durable claim, completion evidence and response to a crash between them.
+3. Exercise the operation inside its supported blocks. Check pause, cancellation, failure, state joins, technical retries and whether a previous result is safe to inherit.
+4. Check output visibility. Include status, diagnostics, usage and authorization on a fresh read and on reconnect. Keep sensitive data out of cards and public errors.
+5. Update [the example graphs](https://github.com/pioneerdotai/pioneer/tree/main/crates/workflows/examples) and the [workflow skill](https://github.com/pioneerdotai/pioneer/tree/main/resources/skills/pioneer/workflows) alongside the user-facing instructions.
+
+The command schema is in `crates/workflows/src/contract.rs`. The adapter in `crates/gateway/src/task_tools/workflows.rs` selects available operations. For conversational instructions see [the Workflow User Guide](/workflows/overview) and [troubleshooting](/workflows/troubleshooting).
+
+**Implementation test** · [Command validation rejects ambiguous recovery selectors](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L5031)

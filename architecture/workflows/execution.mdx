@@ -1,0 +1,103 @@
+---
+title: "Workflow Execution and Persistence"
+sidebarTitle: "Execution and storage"
+description: "Understand how a durable run advances, what a pause actually stops, and how the Gateway handles races and restarts."
+---
+
+A run is a versioned snapshot of work on a pinned revision. The worker reads the latest committed state, decides which transition is legal and writes the next state with a version check. A foreground agent can finish its reply while the run is waiting on a Task, an answer or a timer.
+
+## Records and transactions
+
+The `workflow_record` table stores several kinds of record. `id` is the primary key. `workspace_id`, `thread_id` and `principal_id` identify the owning scope. `kind` and `workflow_id` organize related records. `version` supports conditional changes. `body` contains the serialized record. The root thread is a foreign key with cascading deletion.
+
+| Stored information | Why it is separate |
+| --- | --- |
+| Workflow head and immutable revisions | The head can move while active runs retain the selected document, dependency pins, compiler and normalized hash. |
+| Run snapshot and events | The worker can recover the current tree without replaying the complete journal. Readers can request the ordered history separately. |
+| Command receipts | A lost response can be recovered by reissuing the same authorized request. |
+| Trigger, occurrence and workflow outcome records | Scheduling cursors, decisions about admission and the status of an admitted run have different lifetimes. |
+| Continuation links | A new run can reference an earlier producer. Cleanup must protect sources still in use. |
+
+The storage layer checks that all rows in a write belong to one scope, locks the workspace's root thread and checks the supplied guard and versions inside the transaction. This also serializes continuation admission against history removal. Avoid writing these rows directly. A body change alone would bypass receipts, access checks, events and projections.
+
+The history index supports scoped scans. The ready index includes records with `active` or `pending_card` set. A stopped run can still need projection. A worker scan therefore serves more than execution.
+
+## One worker pass
+
+The Gateway runs one dispatcher per database. It subscribes to workflow changes and `tasks.lifecycle`, establishes a scan frontier and reads ready records in pages. It computes the next wake deadline from scheduled work. A new signal or deadline starts another pass. The plan cache holds immutable plans for the active set. Credentials, current authorization decisions, Task status and mutable runs stay out of that cache.
+
+```mermaid
+flowchart TD
+  A["Signal or deadline"] --> B["Read scoped snapshot and pinned plan"]
+  B --> C{"Work already accepted?"}
+  C -->|Yes| D["Observe binding or reconcile claim"]
+  C -->|No| E{"Ready and allowed?"}
+  E -->|No| F["Wait for answer, control or deadline"]
+  E -->|Yes| G["Evaluate locally or persist a dispatch claim"]
+  G --> H["Invoke authorized executor if needed"]
+  D --> I["Check result and version"]
+  H --> I
+  I -->|Conflict| B
+  I -->|Commit| J["Snapshot, event and pending projection"]
+  J --> A
+```
+
+Local mappings and predicates need no Task. A pending question or a timer can let the worker yield while other branches continue. For external work, a durable claim identifies the invocation before dispatch. The returned binding or completion must still belong to the same run and attempt. A concurrent pause, answer or cancellation can make the worker's old snapshot stale.
+
+## Run states
+
+| Status | Meaning and next transition |
+| --- | --- |
+| `queued` | Admitted and eligible for a worker pass. |
+| `running` | Work can advance or a running operation, deadline or retry is pending. Check individual steps. |
+| `suspended` | Waiting for answers or approvals. Resolve the appropriate pending request. |
+| `pausing` | New dispatch is held while accepted work drains. |
+| `paused` | Operator, deferred start or per-stage boundary is holding the run. Resume explicitly. |
+| `cancelling` | Stop further work and request cancellation of unfinished operations across the tree. |
+| `blocked` | The engine cannot safely proceed, for example when it lacks proof of an external outcome. Inspect diagnostics. |
+| `succeeded` | The final value passed validation, possibly through an early exit. |
+| `declined` | A human declined. Review the decision and completed sibling actions. |
+| `tripwire` | A protective condition matched. Inspect the structured cause. |
+| `failed` | A step or run contract failed. Inspect `error` and `errorStepPath` where available. |
+| `timed_out` | Execution reached a timeout. An observer's `waitTimedOut` flag has a different meaning. |
+| `cancelled` | Cancellation completed. Existing external changes remain. |
+
+The active status set is `queued`, `running`, `pausing` and `cancelling`. The last six statuses in the table are terminal. Suspended, paused and blocked runs are outside both sets. Inspect `availableActions` and pending work before choosing a command.
+
+## Pause and step through
+
+- **Defer the first dispatch.** Use `startPaused=true` on `workflow_run` or inside `workflow_create.start`. The run exists at checkpoint zero. Read its current sequence before resuming.
+- **Pause an active tree.** Send `workflow_run_pause` with the root `runId` and a fresh `requestId`. Already accepted work may finish. A timer retains its absolute deadline.
+- **Advance by stage.** Set `perStep=true` on start, fork or resume. An ordinary parallel join is one stage. A pause in a nested workflow holds the tree. The last stage completes normally.
+- **Answer separately.** An input reply can be recorded during an operator pause. A plain resume cannot supply a missing value or approve an action.
+
+For a paused root, send `workflow_run_resume` with the observed sequence. Replace 12 with the current value.
+
+```json
+{"runId":"ROOT_RUN_ID","requestId":"advance-001","expectedSequence":12,"perStep":true}
+```
+
+Wait for the next pause with `stopReason=per_step` or the final outcome. Use `perStep=false` to resume continuous execution. On `sequence_conflict` reload before deciding whether another advance is appropriate. Blindly advancing against the newer sequence could skip the inspection the operator intended.
+
+## Cancellation and restart
+
+`workflow_run_cancel` takes the root ID, a fresh request ID and an optional reason. The worker asks unfinished Tasks and programs to stop and checks the outcome. A stop request cannot undo a write. If cancellation is unconfirmed, check the Task or remote destination. Pause or retire [triggers](/architecture/workflows/triggers) separately.
+
+| Failure window | Recovery evidence |
+| --- | --- |
+| Reply lost after a command committed | Reauthorize and read the matching receipt using the original request ID and identical arguments. |
+| Task created before its binding was saved | Reconcile by creator, originating turn and unique dispatch marker. Verify scope and pin a single occurrence. |
+| Task visible before its first occurrence | Keep observing. Do not create a replacement. Multiple candidates require reconciliation. |
+| Patch may have been applied | Consult patch history by call ID. An absent confirmation can leave an unknown outcome. |
+| Guest or tool result lost after dispatch | Preserve the uncertainty. A new call could repeat an effect. |
+| Card delivery interrupted | Republish the pending version. A stale acknowledgement cannot clear a newer update. |
+
+A dispatch claim proves intent. It cannot prove a remote service completed a write. An ambiguous launch can leave `blocked` with `outcome_unknown`. Use [recovery and continuation](/architecture/workflows/recovery) to distinguish a worker recheck from a deliberate new execution.
+
+## From state to a visible card
+
+Manual runs have individual progress cards. Automatic activity updates the workflow's card per trigger. The Gateway emits ordered Turn events, acknowledges card publication by version and lets the client projection catch up. Prompts, full results and private grants stay outside these summaries. Pending questionnaires use their own projection. Read the stored run when a client reconnects or a card lacks detail.
+
+Follow `crates/workflows/src/worker.rs`, `execution.rs` and `journal.rs`, `crates/crud-workflows/src/lib.rs` and `crates/migration/src/m20261215_000021_workflows.rs`. See also [persistence](/architecture/persistence) and [Gateway architecture](/architecture/gateway).
+
+**Implementation test** · [A nested pause holds the parent and preserves the frame](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L5134)

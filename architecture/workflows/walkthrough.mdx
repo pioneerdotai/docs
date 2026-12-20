@@ -1,0 +1,146 @@
+---
+title: "Trace an Incident Review from Start to Finish"
+sidebarTitle: "End-to-end example"
+description: "Follow one graph through validation, two independent questions, a state update, a stored result, and a protective stop."
+---
+
+An incident desk wants two checks. Cases at priority 3 or higher need an owner. Cases at priority 4 or higher also need a deadline. Sensitive cases must stop before any questions are shown. The team wants a report with the case ID, project and answers.
+
+This example uses only built-in graph operations. The agent in the thread helps author the graph. The saved process itself needs no model, external service, script or write to a customer system. It still stores a workflow, inputs and answers when you save and run it. Use fictional data.
+
+## 1. Describe the behavior
+
+In an Agent thread you can start with this message.
+
+```text
+Design a Pioneer workflow named Review intake. Each case has a case ID,
+an integer priority and a flag called sensitive. Keep the project name
+in request context and initialize reviews as an empty list in state.
+
+Stop on sensitive cases. For priority 3 and above ask me for an owner.
+For 4 and above also ask me for a deadline. Collect both answers in
+one conditional block. Append the joined answers to reviews and return
+the case ID, project and checks. Validate only. Show me the graph.
+```
+
+The agent may choose different step names. Compare the predicates, inputs and final fields. Developers can pass the following complete argument object to `workflow_validate`.
+
+```json
+{
+  "formatVersion": 1,
+  "definition": {
+    "id": "review-intake",
+    "inputSchema": {
+      "type":"object",
+      "properties":{
+        "caseId":{"type":"string"},
+        "priority":{"type":"integer"},
+        "sensitive":{"type":"boolean"}
+      },
+      "required":["caseId","priority","sensitive"]
+    },
+    "requestContextSchema":{
+      "type":"object","properties":{"project":{"type":"string"}},"required":["project"]
+    },
+    "stateSchema":{
+      "type":"object","properties":{"reviews":{"type":"array"}},"required":["reviews"]
+    },
+    "outputSchema":{"type":"object","required":["caseId","project","checks"]},
+    "graph":[
+      {
+        "type":"tripwire","id":"protect",
+        "predicate":{"op":"truthy","value":{"path":"inputData.sensitive"}},
+        "reason":"Request a redacted report"
+      },
+      {
+        "type":"conditional","id":"checks",
+        "predicates":[
+          {"op":"gte","left":{"path":"inputData.priority"},"right":{"literal":3}},
+          {"op":"gte","left":{"path":"inputData.priority"},"right":{"literal":4}}
+        ],
+        "steps":[
+          {"type":"input","id":"owner","question":"Who will handle this case?"},
+          {"type":"input","id":"deadline","question":"When is the next update due?"}
+        ]
+      },
+      {"type":"state","id":"record","action":"append","path":"reviews"},
+      {
+        "type":"mapping","id":"report",
+        "mapConfig":{
+          "caseId":{"initData":true,"path":"caseId"},
+          "project":{"requestContextPath":"project"},
+          "checks":{"step":"checks","path":""}
+        }
+      }
+    ]
+  },
+  "inputData":{"caseId":"C-8","priority":4,"sensitive":false},
+  "requestContext":{"project":"North"},
+  "initialState":{"reviews":[]}
+}
+```
+
+## 2. Read the plan before saving
+
+Expect four top-level stages. The output of `checks` has two optional keys because each branch can be skipped. The output of `record` is the same joined object it received. The final mapping selects the whole block. A direct read of `deadline` would break cases where only `owner` ran.
+
+The tripwire checks a supplied flag. It performs no automatic sensitivity detection. The Gateway already has the input by the time the check runs. Remove confidential material before submission.
+
+## 3. Start exactly one run
+
+To save only, pass `formatVersion`, the same `definition` and a fresh `requestId` to `workflow_create`. Retain the returned `workflowId` and `revision`. Move the three validation sample fields to `workflow_run`. This example assumes the new revision is 1.
+
+```json
+{
+  "requestId":"intake-c8-001",
+  "workflowId":"WORKFLOW_ID",
+  "revision":1,
+  "resourceId":"demo-c8",
+  "inputData":{"caseId":"C-8","priority":4,"sensitive":false},
+  "requestContext":{"project":"North"},
+  "initialState":{"reviews":[]}
+}
+```
+
+Keep the returned run ID throughout the following reads. If you ask the agent to do this in the thread, use a single message.
+
+```text
+Save the validated revision once. Start it once for C-8 at priority 4,
+sensitive false, project North and an empty reviews list. Return the
+workflow ID, revision and run ID. Leave the two answers to me.
+```
+
+Choose either the tool sequence or the conversational request. Doing both could create duplicate runs.
+
+## 4. Trace the expected execution
+
+| Stage | What the worker sees | Evidence |
+| --- | --- | --- |
+| `protect` | The flag is false. | The original object passes through. |
+| `checks` | Both comparisons are true. | Two pending questions can appear. The first submitted answer resolves only its branch. |
+| `record` | After both answers, the joined object is available. | State receives one array element containing both answers. |
+| `report` | Case ID from initial input, project from request context and answers from the join. | The run produces the final object and can finish successfully. |
+
+Answer `Dana` and `Friday`. Ask for `workflow_run_result` with `includeState=true`. The expected **result value** is shown below. The separate state field should contain `reviews` with one object equal to `checks`.
+
+```json
+{"caseId":"C-8","project":"North","checks":{"owner":"Dana","deadline":"Friday"}}
+```
+
+To inspect the evidence, read the steps and events. Use the run's actual sequence when reconnecting. The order in which the answers arrived can vary. Their keys stay tied to the branch IDs.
+
+## 5. Exercise the boundaries
+
+Use the same revision and a fresh request ID for each intentional run. Reset `initialState.reviews` to an empty list each time.
+
+| Test input | Expected outcome |
+| --- | --- |
+| Priority 2, sensitive false | Neither question appears. The report contains `checks: {}` and state receives one empty object. |
+| Priority 3, sensitive false | Only the owner question appears. No deadline field is required. |
+| Priority 4, sensitive false | Both questions appear. The report waits for both. |
+| Priority 4, sensitive true | `tripwire` stops the run before questions or state changes. Inspect the reason. |
+| Missing `priority` | Validation of the input fails. Correct it before launching. |
+
+To add a model later, insert an explicit [classifier](/architecture/workflows/decisions) and route on its validated fields, including a refusal path. To send a report, put the write after the checks and review the [exact tool action](/architecture/workflows/tools#authorize-an-action). A human supplying a deadline has only supplied data.
+
+**Implementation test** · [A guard stops downstream effects and an early exit checks its result](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/workflows/src/tests.rs#L4473)

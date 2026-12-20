@@ -1,0 +1,119 @@
+---
+title: "Classifiers and Decision Models"
+sidebarTitle: "Decision models"
+description: "Resolve a classifier, distinguish native and structured execution, validate answers, and build a safe routing rule."
+---
+
+A `classifier` sends selected data and a set of named questions through the Decision provider interface. One invocation can answer several questions. It creates no agent Task and has no independent tool loop. A subsequent graph node decides how to use the answers.
+
+## A complete classification request
+
+This example requires a compatible model on the Gateway. The classifier sees just the message and project. The state step records the response. The final mapping returns the answers and trigger kind. Pass the object to `workflow_validate` before considering a real run.
+
+```json
+{
+  "formatVersion":1,
+  "definition":{
+    "id":"route-incident",
+    "inputSchema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},
+    "requestContextSchema":{"type":"object","properties":{"project":{"type":"string"}},"required":["project"]},
+    "stateSchema":{"type":"object","properties":{"reviews":{"type":"array"}}},
+    "outputSchema":{"type":"object","required":["reviews","origin"]},
+    "graph":[
+      {
+        "type":"classifier","id":"assess",
+        "inputMapping":{
+          "type":"mapping","id":"select",
+          "mapConfig":{"text":{"initData":true,"path":"message"},"project":{"requestContextPath":"project"}}
+        },
+        "questions":{
+          "topic":{"type":"choice","criteria":{"billing":"Invoices","delivery":"Shipping","other":"Other"}},
+          "impact":{"type":"score","criteria":["Minor","Degraded","Blocked"]},
+          "human":{"type":"boolean","instructions":"Does this need a person to investigate?"}
+        }
+      },
+      {"type":"state","id":"record","action":"append","path":"reviews"},
+      {
+        "type":"mapping","id":"report",
+        "mapConfig":{"reviews":{"statePath":"reviews"},"origin":{"systemContextPath":"trigger.kind"}}
+      }
+    ]
+  },
+  "inputData":{"message":"My order never arrived."},
+  "requestContext":{"project":"North"},
+  "initialState":{"reviews":[]}
+}
+```
+
+The classifier's own result has `answers` and `usage`. This illustrative answer shows how the model can refuse one question while answering two others. Actual answers vary.
+
+```json
+{
+  "answers": {
+    "topic":{"type":"choice","choice":"delivery"},
+    "impact":{"type":"refusal"},
+    "human":{"type":"boolean","probability":0.83}
+  },
+  "usage":null
+}
+```
+
+## Question and answer contracts
+
+| Type | Authored criteria | Answer and checks |
+| --- | --- | --- |
+| `choice` | Object mapping category keys to descriptions | `choice` is a declared key. With `probabilities` the selected key must be one of the most probable. |
+| `score` | Array of labels ordered from level zero | `score` can be fractional and lies between zero and the last index. A supplied distribution determines the weighted score. |
+| `boolean` | Optional true and false descriptions | `probability` is in the closed interval 0 to 1. Set the threshold in the graph. |
+| `refusal` | Possible response to an individual question | No choice, score or probability is available for that question. Other valid answers remain usable. |
+
+Instructions are optional. A criterion description may be null. Distributions must cover every expected key, have valid probabilities and sum to one within the decoder's tolerance of `0.000001`. For levels 0, 1, 2 with probabilities 0.1, 0.3, 0.6 the expected score is 1.5. Validation exposes score questions and their input sources under `scorers`.
+
+### Route on answers
+
+In the example, use `stepResults.assess.answers.human` after the report mapping. A conditional directly after the classifier could use `inputData.answers.human`. A rule for manual review can explicitly accept a refusal or a high probability.
+
+```json
+{
+  "op":"or",
+  "args":[
+    {"op":"eq","left":{"path":"stepResults.assess.answers.human.type"},"right":{"literal":"refusal"}},
+    {"op":"gte","left":{"path":"stepResults.assess.answers.human.probability"},"right":{"literal":0.8}}
+  ]
+}
+```
+
+If the automatic route also depends on `topic`, require a valid category there too. Test 0.79, 0.8 and refusal separately. Each [branch predicate](/architecture/workflows/branches) runs independently. A score grants no approval for a protected action.
+
+## Model selection and pinning
+
+1. Query `workflow_catalog` with `kind=decisions` and `provider`. Inspect the returned model ID, `native`, `nativeProtocol`, supported question types and distribution support. Require `native=true` when a dedicated Decision API matters.
+2. Select `model` as `{"provider":"PROVIDER_ID","model":"MODEL_ID"}` on the classifier. If omitted, the Gateway consults the workspace Decision default. With no default it tries the compatible initiating model. An unavailable choice can block validation or admission.
+3. At admission the Gateway binds the selected provider, model, connection and protocol. Resumes and retries use the saved binding. Current connection access is checked again. A failed native request does not trigger a second Chat call.
+
+To reuse questions, publish a workflow with a single inline classifier. Discover it with `kind=classifiers`. In another graph replace `questions` with `classifierId` and `revision`. Publication fixes the referenced questions, model and options. The consumer can choose local inputs and override model and options. Editing the source leaves existing consumers pinned.
+
+## How the provider layer chooses a protocol
+
+The provider registry combines operation evidence from the generated catalog with the selected connection's inventory and declared capabilities. Build packaging and periodic refresh use the same generator. A failed source retains its previous valid entries. Successful refreshes can remove obsolete entries. A matching public ID must also be available on the configured connection. Private endpoints can advertise their own metadata. A name containing a particular substring is insufficient.
+
+| Implementation path in Pioneer | Selection and execution |
+| --- | --- |
+| OpenAI, Azure OpenAI and Vercel AI Gateway | Native Decision inventory and the OpenAI question representation. Azure resolves the configured deployment. |
+| OpenRouter and Venice | Separate Decision inventories, including OpenRouter's `output_modalities=decisions`. Native requests carry state and named questions. |
+| Gemini | Model inventory with capability discovery and its input and question encoding. |
+| Perplexity and DeepInfra | System One questions through provider-specific `/decisions` routes. |
+| Telnyx, NVIDIA, Fireworks, Baseten, FriendliAI, AIHubMix, OVHcloud, Doubao Ark and SiliconFlow | Provider-specific `/systemone` routes. The codec can preserve structured input or serialize it as text. FriendliAI uses its endpoint inventory. |
+| Ollama, LM Studio, llama.cpp, vLLM, SGLang and LiteLLM | Resolve installed models, exposed aliases and declared operations on the selected endpoint. LiteLLM can use distinct paths for OpenAI-compatible and System One deployments. |
+| Compatible tool-calling Chat models | One structured `submit_decision` call carrying all question names. Native execution wins when the same model supports both. |
+| Compatible CLI execution | The runtime supplies the response for parsing and validation. Check its runtime-specific usage counters separately. |
+
+These are integration paths in the source tree. Consult the live catalog for a particular workspace. The workflow engine consumes a normalized contract. Provider-specific routing stays in the provider and Gateway layers.
+
+The structured Chat adapter forwards supported `options.temperature` and `options.maxTokens` and disables parallel tool calls where possible. Native and CLI calls use their adapter defaults. The decoder checks answer names, counts, types, fields and distributions. Multiple submissions or malformed results can produce `invalid_decision`. A valid refusal instead reaches the graph as data.
+
+For failures inspect the redacted rejection reason in `provider_usage_observation.usage_json` under `_pioneer_observation.decision_rejection` when authorized. Examples include `multiple_tool_calls`, `answer_count` and `invalid_sum`. A provider call can incur usage even when the response is rejected. [Usage accounting](/architecture/workflows/observation#usage-and-costs) distinguishes reported charges from estimates and missing prices.
+
+Under `crates`, follow the call from `workflows/src/context.rs` to `gateway/src/message/decision.rs`. The provider implementation lives in `provider/src/decision.rs`, `provider/src/decision/native.rs` and `provider/src/catalog/decision_sources.rs`.
+
+**Implementation test** · [One submission can yield several answers and a weighted score](https://github.com/pioneerdotai/pioneer/blob/b7be830733f74b21aa545aaa6198e59c7970bef1/crates/provider/src/decision.rs#L715)
