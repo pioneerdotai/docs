@@ -1,0 +1,94 @@
+---
+title: "Follow and Control a Workflow Run"
+sidebarTitle: "Runs and approvals"
+description: "Read a run card, inspect individual steps, answer questions, review actions, and pause or cancel the right execution."
+icon: "circle-play"
+---
+
+Use the **run ID** for the execution you want to control. If several runs are active, ask for their start times, revisions and statuses first. Replace `RUN_ID` and `WORKFLOW_ID` in these messages with the IDs Pioneer returned.
+
+## Start under your control
+
+| What you want | What to say |
+| --- | --- |
+| Save for later | “Save the workflow only. Do not start it or add any triggers.” |
+| Check the inputs before the first step | “Create a run of WORKFLOW_ID at revision 2 with the agreed input. Start paused at checkpoint zero and give me the run ID.” |
+| Inspect each stage | “Run this revision in step-by-step mode. Pause at each stage boundary and show me what completed.” |
+| Continue working elsewhere | “Start once in the background. Return the run ID and current status without waiting.” |
+| Get a result in this conversation | “Start once, wait for the outcome and retrieve the final result. If it needs my input, show me the pending request.” |
+
+Starting paused creates a run without dispatching the first step. Saving alone creates no run. In step-by-step mode a stage may include several parallel actions. A pause inside a child workflow holds the whole tree while accepted work finishes.
+
+## Read the card
+
+A manual run has a progress card in the originating thread. Look for its revision, status and completed count. Depending on the steps, you may also see branch progress, processed items, attempts, a scheduled retry or a timer's wake time. Automatic starts update the saved workflow card with the latest activity for each trigger. Ask for history to inspect an earlier occurrence.
+
+A skipped branch can count toward progress. A full progress bar alone cannot tell you which steps produced a result. Open linked task details when available, or ask for the step record.
+
+```text
+Inspect run RUN_ID without changing it. Give me the pinned revision,
+current status and next action. List the steps in order, including
+skipped branches, pending questions, child runs, timers and retries.
+Show which step produced each available result.
+```
+
+The agent's current reply can finish while the workflow continues. If a wait expires, request another status check on the **same ID**. An expired wait and a run with status `timed_out` mean different things.
+
+## Recognize the status
+
+| Status | What to do |
+| --- | --- |
+| Queued or running | Check the current step, wake time or retry time. Leave the Gateway running. |
+| Pausing or cancelling | Wait for confirmation. Work already accepted may still be finishing. |
+| Paused | Inspect the checkpoint and decide whether to resume. |
+| Suspended | Look for a question or approval request. Check which step and item it belongs to. |
+| Blocked | Ask for the reason and any uncertain actions before deciding what to do. |
+| Succeeded | Read the final result. Check whether a successful early exit skipped later steps. |
+| Declined | Inspect the declined request and the outcome of other branches. Respect the decision. |
+| Failed or timed out | Retrieve the failing step, error and completed results. Review what can be reused. |
+| Cancelled | Check completed actions and external effects. A new execution needs a separate run. |
+| Tripwire | A stop condition matched. Read its reason and review the input before proceeding. |
+
+## Answer a question
+
+A question asks for **data**. It may accept a short answer, longer notes or one of several choices. Independent questions can appear together. Check the item, step and question before submitting. If two batch items ask the same question, identify the item as well as the answer.
+
+```text
+For run RUN_ID, list the unanswered questions with their step and item.
+Use "Tuesday" only for the delivery-day question for order 2418.
+Leave every other question for me.
+```
+
+You can give the agent a specific data answer to submit. If you have also paused the run, Pioneer can record the answer while work remains paused. Resume separately when ready. Use the secure credential form for secrets.
+
+## Review an action
+
+An approval asks for **permission to act**. When designing a workflow, tell the agent which actions must always wait for your review. Some tools can run without prompting under your current permissions.
+
+```text
+Before saving, show me every step that writes to a file or sends data
+outside Pioneer. Require my approval on the actual tool call for each
+one. If that is unavailable, stop at a draft and explain what I would
+need to do manually. Do not perform any writes during this review.
+```
+
+When a request appears, check the selected run and step. Only you can approve the action in the card. Review the exact tool, target, content and likely consequences. For a file patch, inspect the proposed changes and the file they apply to. Approving an earlier version does not authorize a changed patch or a later attempt.
+
+If anything looks wrong, decline the request. Ask which other branches completed. A decline cannot undo earlier actions. A “yes” answer to a workflow question does not approve a protected tool call.
+
+## Pause, resume or cancel
+
+Send only the instruction that matches your intent.
+
+- **Pause.** “Pause run RUN_ID before further work. Tell me when it is paused, which actions already started and where it stopped.”
+- **Advance one stage.** “Read the latest paused state of RUN_ID. Resume the root run in step-by-step mode and report the next pause or final outcome.”
+- **Continue automatically.** “Resume RUN_ID from its current checkpoint with step-by-step mode off. Keep all questions and approvals in place.”
+- **Cancel.** “Cancel run RUN_ID and its active branches. Confirm the final status, list completed changes and flag anything still uncertain. Leave future triggers unchanged.”
+
+Use the root run for controls even when a child is waiting. Stopping a chat reply or closing the app is not a reliable way to cancel a workflow. Pausing a run also leaves its existing timer deadline intact.
+
+<Warning>
+Cancelling cannot retract an email, undo a file edit or reverse a request a service already accepted. If the outcome is uncertain, check the destination before allowing another attempt.
+</Warning>
+
+To stop future starts, [pause the trigger](/workflows/triggers#change-or-stop-a-trigger). To repeat only part of a finished run, [preview a continuation](/workflows/versions#continue-from-a-checkpoint).

@@ -1,0 +1,116 @@
+---
+title: "Design a Workflow with the Agent"
+sidebarTitle: "Describe the steps"
+description: "Tell the agent what to save, which data to pass, where to ask for help, and how to check the design before it runs."
+icon: "pen-to-square"
+---
+
+Start with one input you understand and one result you can judge. For a newsletter, “make it good” is hard to test. “Return a subject, a draft under 120 words, and a list of claims missing a source” gives you three things to check.
+
+## Give the agent a brief
+
+Copy this request into an **Agent** thread and replace the bracketed parts. You can describe the work in everyday language. Pioneer can build the underlying definition for you.
+
+```text
+Design a reusable Pioneer workflow named [name]. Look for an existing
+one in this thread first. Show me matches before creating a copy.
+
+For each run I will provide [fields or files]. Use [source] for facts.
+First [action and output]. Then pass [specific fields] to [next step].
+If [condition], [action]. Otherwise [alternative].
+Ask me [question] when [information is missing].
+Stop if [unsafe condition]. Never [prohibited action].
+Return [format, required fields and example]. Keep the result here.
+
+Validate the design on [small example]. Show me the steps, data passed
+between them, required access, model calls and any external changes.
+Wait for my review before saving, running or enabling a trigger.
+```
+
+Ask for a table with one row per step. Check that the input to each step exists on every path that reaches it. For example, a reply writer needs the customer's actual question as well as a category such as “delivery.”
+
+## Decide what each step can see
+
+<Warning>
+An agent step starts without the parent conversation, its summary, or its attachments. “Use the file above” can make sense to the planning agent and still leave a later step without a file.
+</Warning>
+
+| Place | What belongs there | Example |
+| --- | --- | --- |
+| Saved instructions | Rules that should apply every time | “Preserve the writer's wording in quotations.” |
+| Run input | The material for this particular job | Meeting notes or a specific file version |
+| Request context | Values supplied for this run that several steps may need | Project code, audience, language |
+| System context | Read-only facts Pioneer supplies | Whether the run started manually or from a trigger |
+| State | Working values that change during this run | A counter or list of findings, initialized at the start |
+| Step result | The output of a particular step | A checked list of commitments to pass to the draft writer |
+
+Ask the agent to pass only the fields each step needs. State can be set, merged, appended to, or incremented. A new run starts with its own initial state. If you want last week's findings in this week's report, tell the agent where to read them.
+
+```text
+Keep the language in request context and the notes in run input.
+Give the extractor just the notes. Give the writer the extracted
+commitments and the language. Keep a list of unresolved questions
+in this run's state and include it in the final result.
+Show me the inputs to both agents before saving.
+```
+
+For an [artifact](/desktop/artifacts), identify the file and version. Ask the agent to verify access, read the required content and pass it explicitly. If a reader returns only part of a file, require the remaining parts or a clear stop. For a recurring job, decide whether you want a pinned copy or a fresh lookup at each start.
+
+## Choose how the work proceeds
+
+| Tell the agent | What Pioneer does |
+| --- | --- |
+| “Copy the customer name and issue into the next step.” | A mapping selects or reshapes fields without a model call. A missing field can fail the step. |
+| “Draft the reply using these facts.” | An agent performs a task. Specify named output fields if later steps depend on them. |
+| “Check dates and owners independently.” | Parallel branches receive their own inputs. The following step can combine the results after all required branches succeed. |
+| “Run a check for each rule that matches.” | A conditional evaluates each branch independently. Multiple branches can run. If none match, the block returns an empty object. |
+| “Ask me which address to use.” | An input step waits for a typed answer or a choice. |
+| “Read this artifact with the available tool.” | A tool step calls a specific operation. Check its inputs, permissions and effects. |
+| “Wait ten minutes, then check again.” | A relative timer waits inside this run. An absolute timer can wait until a particular date and time. |
+| “If the report is already complete, return it now.” | An early finish (`bail`) ends the whole workflow successfully with a valid result. |
+| “Stop the workflow if the report contains sensitive data.” | A guard (`tripwire`) stops the run with a reason when its condition matches. |
+
+To choose exactly one branch, give mutually exclusive rules and a fallback. For example, use “delivery,” “billing,” and “everything else.” A condition based on model output requires an explicit way to handle uncertain or missing answers. Put safety checks before the action they guard. An early finish or guard applies to the whole process at its position in the main sequence.
+
+## Pick an agent or a Decision model
+
+Unless you specify a launch choice, an agent step normally inherits its launch settings. If a particular model, identity, skill, or tool matters, ask the agent to check the options available to that step. A role name such as “auditor” describes the job and grants no permissions.
+
+A **classifier** asks a Decision model for a category, score, or probability. You can group related questions in a single call. A later rule decides what happens. A model can refuse one question and answer the others. A refusal needs its own path.
+
+```text
+List the Decision models available to this workflow that support
+choice and boolean questions. Tell me which use a native Decision API.
+Show the provider and model you propose. If unavailable, stop and
+ask before switching. Route refusals to manual review.
+```
+
+For a score, define the levels starting at zero. Scores can be fractional. For a yes/no question, specify the probability threshold and what to do below it. A model estimate alone cannot authorize an action.
+
+## Process lists and repeated checks
+
+- **One step per item.** Ask for a `foreach` block over a list. Set how many items may run at once. Results follow input order even if items finish in a different order. An empty list returns an empty list.
+- **Several steps per item.** Save the sequence as a child workflow, pin its revision and call it for each item. Specify the child's inputs, request context and initial state. A child returns its final result to the parent.
+- **Repeat until a condition changes.** A loop runs once before checking the condition. “Do until” stops when the condition becomes true. “Do while” continues while it stays true. Include an explicit stopping rule, such as three checks, and return whether the target was actually met.
+- **Retry a temporary failure.** A retry repeats an attempt for the same input. Ask for the number of additional attempts and the delay. By default there are no automatic retries. Disable retries for actions you cannot safely repeat.
+
+Parallel branches cannot rely on each other's pending state changes. At a successful join Pioneer applies updates in branch declaration order or list order. Keep updates to the same external file or record sequential unless they are isolated.
+
+## Check tools, scripts and credentials
+
+Ask which operations the workflow can actually call. An agent's tools and the tools available as direct workflow steps can differ. Identify each read, write and external destination. Require a human decision for each sensitive action. [Review an approval](/workflows/runs#review-an-action).
+
+For a calculation or transformation that needs code, ask the agent to verify that the Gateway supports a sandboxed Python or Node.js step. Each step runs in a fresh MicroSandbox. Pass the JSON result to the next step or explicitly save an artifact. Files and installed packages do not carry over. Validation can catch syntax errors without proving the script will run successfully.
+
+Use Pioneer's secure request form for credentials. Keep passwords and tokens out of chat, saved instructions, state, logs and outputs. Share a [private webhook address](/workflows/triggers#accept-a-webhook) only with the intended sender. Review the destination, method and permitted path. Ask the agent to stop if a credential or sandbox is unavailable.
+
+## Review the draft
+
+```text
+Validate the current draft with one normal input and one missing a
+required field. Show the difference. Identify any branch that could
+leave the next step without data. List writes, approvals, retries,
+model selections and the final output fields. Make no changes yet.
+```
+
+Validation does not execute the steps. After reviewing the result, ask to save without starting. Use [a paused or step-by-step run](/workflows/runs#start-under-your-control) to examine the first real execution.

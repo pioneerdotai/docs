@@ -1,0 +1,110 @@
+---
+title: "Create and Run Your First Workflow"
+sidebarTitle: "Your first workflow"
+description: "Send these messages in one Agent thread to validate, save, run, and reuse a workshop brief."
+icon: "play"
+---
+
+You'll turn two facts and one answer into a workshop brief. This example separates planning, saving, and running so you can check each operation. The workflow itself only asks a question and assembles fields. The agent helping you set it up still uses your selected model.
+
+Open a private [thread](/desktop/threads), switch to **Agent**, and choose a model with access to Pioneer workflow tools. Send each message below separately in the same thread. If the agent reports that the tools are unavailable, [check access](/workflows/troubleshooting#the-agent-only-wrote-a-plan) before you continue.
+
+## 1. Check the design without saving
+
+```text
+Help me build a saved Pioneer workflow called Workshop brief.
+First look for a workflow with this name here. If one exists, show me
+its ID and steps and stop so I can decide whether to reuse it.
+
+For a new workflow, require two nonempty text inputs, topic and owner.
+Step 1, audience, asks "Who will attend?" with choices team and guests.
+Step 2, brief, uses a mapping to combine the original topic and owner
+with that answer. Use no agent steps or model calls inside the workflow.
+Return exactly three fields, topic, owner and audience.
+
+Validate the draft with topic "Map reading" and owner "Priya".
+Show me the steps, the source of each field and the validation result.
+Do not save, run, schedule, call an external service or send anything.
+```
+
+If you found an existing workflow, ask the agent to compare the saved version with these requirements. If they match, skip the save step and use its ID and revision. Otherwise decide whether to [edit it or create a separate copy](/workflows/versions).
+
+For a new workflow, look for a successful validation of **two steps**. The first is a question. The second is a mapping, which copies fields without calling another model. The topic and owner must come from the original input, since the question returns only the selected audience.
+
+**Optional check.** Try a mistake before you save. This lets you verify that Pioneer will catch a missing owner.
+
+```text
+Validate the same draft again with only topic "First aid". Leave out
+owner. Show me the validation result and the missing field. Keep the
+original requirements. Do not save or run anything.
+```
+
+Open the validation action in the [thread timeline](/desktop/threads#read-the-timeline) if available. The tool can finish successfully and still return `valid: false`. In this case the input is missing `owner`. If it passes, ask the agent to make both fields required. Validate the original complete example again before saving.
+
+## 2. Save once
+
+```text
+Save the validated Workshop brief as a Pioneer workflow without
+starting it. Read it back and give me its workflow ID, revision,
+required inputs and step names. Confirm there is no automatic trigger.
+```
+
+Look for a workflow card or a successful save result with a **workflow ID** and **v1**. There should be no new run yet. If the reply was interrupted, ask the agent to list saved workflows before repeating the request. Creating again can save a second copy.
+
+## 3. Start one run
+
+```text
+Start exactly one run of that saved revision with topic "Map reading"
+and owner "Priya". Give me the run ID. Leave the audience question
+for me to answer in the card. Do not choose an answer for me.
+```
+
+Check that the run refers to the saved workflow and revision. When **Who will attend?** appears, choose **team** and submit your answer. If the agent finishes its message while the question is open, you can still answer the pending request.
+
+## 4. Verify the recorded result
+
+```text
+Read the status and stored result of the run we just started.
+Show the answer recorded by the audience step and the final three fields.
+Do not start another run.
+```
+
+Expect a successful run. The audience step should have returned `team`. The final result should contain the following values, in any field order.
+
+```json
+{
+  "topic": "Map reading",
+  "owner": "Priya",
+  "audience": "team"
+}
+```
+
+If the agent just repeats the expected answer, ask for the run ID, the status returned by Pioneer and the result read from that ID. [Check a missing result](/workflows/troubleshooting#the-run-finished-but-i-cannot-find-the-result) if any of these is unavailable.
+
+## 5. Reuse it with new input
+
+```text
+Use the same workflow ID and revision again. Start one new run for
+topic "First aid" and owner "Dana". Ask me the audience question.
+Do not edit the workflow or create a copy.
+```
+
+Choose **guests**. Then send this check.
+
+```text
+List both runs of Workshop brief with their run IDs, revisions,
+statuses and recorded outputs. Show what changed between the results.
+```
+
+| Check | First run | Second run |
+| --- | --- | --- |
+| Workflow ID and revision | Original ID and version | Same ID and version |
+| Run ID | First ID | Different ID |
+| Topic and owner | Map reading, Priya | First aid, Dana |
+| Audience | team | guests |
+
+The first result should still be available. Nothing runs again automatically. Keep the workflow for later or ask the agent to archive it by ID after checking for active runs and triggers.
+
+## Try a change
+
+To add a required date to every brief, [save a new revision](/workflows/versions#edit-an-existing-workflow). To try a process that uses a model, start with [meeting notes](/workflows/examples#turn-meeting-notes-into-a-checked-draft).

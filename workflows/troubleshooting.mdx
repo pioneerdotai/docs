@@ -1,0 +1,71 @@
+---
+title: "Troubleshoot a Workflow"
+sidebarTitle: "Troubleshooting"
+description: "Find the last confirmed action, diagnose a waiting or failed run, and recover without accidentally duplicating work."
+icon: "life-ring"
+---
+
+Start in the original conversation. If you know the run ID, include it. If you don't, give the workflow name, approximate start time and time zone.
+
+```text
+Investigate the last run of Workshop brief in this thread. Read only.
+First identify the workflow, pinned revision and run ID. If more than
+one run matches, show the candidates. For the selected run, report
+the last confirmed step, status, pending questions, wake or retry time,
+errors and any external action with an uncertain outcome.
+Do not create, resume, retry, cancel or delete anything.
+```
+
+## The agent only wrote a plan
+
+Check **Agent** mode in the [composer](/desktop/threads#choose-ask-chat-or-agent). Ask the agent to check its available workflow tools and permissions. If it can only describe the process, ask what access is missing. A plain response, a block of JSON or a successful validation alone doesn't create a workflow.
+
+If a save or launch might already have succeeded, ask the agent to list the saved workflows and recent runs first. For an interrupted submission, ask it to recover the original receipt using the identical request and request ID if available. A new request can create a second copy or run.
+
+## I cannot see the workflow
+
+Check the Gateway, workspace, account and original thread. Ask for archived entries too. Seeing a workflow card doesn't guarantee permission to inspect a linked task, view its output or change its triggers. Ask the owner or administrator for the specific access you need. [Review permissions](/getting-started/permissions).
+
+## The run looks stuck
+
+| What the agent finds | Safe next step |
+| --- | --- |
+| A wake time or retry deadline | Check the time zone, Gateway availability and current step. Let the original run continue. |
+| A pending question or approval | Open the request in the thread. Check the exact item and [answer or review it](/workflows/runs#answer-a-question). |
+| A pause at a stage boundary | Inspect the results so far. Ask to advance one stage or resume automatically. |
+| A wait timed out, but the run is active | Ask for status on the same ID. The agent stopped waiting. The run can still finish. |
+| The Gateway restarted during active work | Ask the agent to inspect pending effects and request recovery of the original active run if appropriate. Verify the same run ID afterward. |
+| Blocked or cancellation unconfirmed | Check the underlying task and destination. Treat any unconfirmed external action as potentially completed. |
+
+Recovery asks Pioneer to recheck interrupted active work. It preserves timers and pending effects. It skips paused, suspended, blocked and finished runs. Use [run controls](/workflows/runs) for deliberate stops.
+
+## A step received the wrong data
+
+Ask the agent to compare the original input, the step's actual argument, the preceding output and the saved field mapping. Agent steps start without the parent chat or its files. If a field was missing, check its spelling, type and whether its producing branch ran. A skipped branch cannot supply a value.
+
+If the task finished but the workflow reports `output_schema_failed`, the returned content did not satisfy the required structure. Ask which field failed and what was expected. Revise the instructions or mapping and validate a representative example before another run.
+
+## More than one branch ran
+
+Each matching condition can run. Ask for the tested values and matched rules. Make the rules mutually exclusive if you need a single route. If no rules matched, the block can succeed with an empty result. Add a fallback for missing information or a model refusal.
+
+## A model, tool or script is unavailable
+
+- **Agent or classifier.** Check the selected identity, provider, model and required capabilities. Ask what changed since the saved revision. Decide whether to substitute a model before editing.
+- **Tool.** Verify its current inputs and the permissions of the executing step. A tool update can require a new workflow revision.
+- **Code.** Check sandbox availability on the Gateway host. On a Mac, code steps require Apple silicon and macOS 26 or newer. Check the runtime, imports, indicated line and expected JSON result. Keep execution in the sandbox.
+- **Credentials.** Check the secret name and approved destination, method, path and header. Use a secure request to supply a missing credential. Never paste the value into the diagnostic prompt.
+
+## The run finished but I cannot find the result
+
+Check whether the run succeeded, ended early, stopped on a guard, or was declined. Ask for the full recorded result and any available branch results. A shortened tool preview may omit content. If you expected a file, check whether a step actually created a downloadable [artifact](/desktop/artifacts). If you expected an email, check the send step and its receipt.
+
+## The schedule ran the old version or did not run
+
+Read the trigger ID, state, pinned revision, time zone, next start and last occurrence. Editing a workflow leaves its trigger pinned. If an occurrence was accepted, follow its run ID. If nothing started, check the end date, missed-start policy, subscription activation or webhook reachability. [Inspect automatic starts](/workflows/triggers#verify-the-first-automatic-run).
+
+## A retry could duplicate an action
+
+For `outcome_unknown` or `cancellation_unconfirmed`, check the remote record, sent folder or patch history. Do not repeat the action to see whether it worked. A decline or tripwire requires review. If the cause is understood, [preview a continuation](/workflows/versions#continue-from-a-checkpoint) and check which actions would repeat.
+
+If the preview is stale or the checkpoint is incompatible, ask for a new preview at the suggested earlier boundary. Inspect its extra work and approvals before deciding. If the original file version is missing, a newer version may produce a different result.

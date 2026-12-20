@@ -1,0 +1,87 @@
+---
+title: "Workflows in a Conversation"
+sidebarTitle: "Overview"
+description: "Save a process with named steps, run it with different inputs, and check what actually happened."
+icon: "diagram-project"
+---
+
+A **workflow** is a procedure Pioneer saves and runs for you. For example, each time a support request arrives, you could have Pioneer identify its topic, send it to the right specialist, and prepare a reply for review. The next request can follow the same steps without you having to explain the procedure again.
+
+You manage Workflows in a thread. Choose **Agent** in the composer, describe the process, and ask the agent to save it as a **Pioneer workflow**. The conversation shows cards for saved workflows and runs. You can ask the agent to inspect, change, or stop the work there. There is no separate workflow editor to open.
+
+**[Try your first workflow](/workflows/first-workflow)** with a two-step workshop brief. It asks a question and returns a result you can check exactly. You can use fictional data and skip external services.
+
+## When to use a workflow
+
+| What you want | What to ask for |
+| --- | --- |
+| Draft a reply from a message you just pasted | Use [Ask](/desktop/threads#choose-ask-chat-or-agent) for a one-time response. |
+| Have one job run in the background or every Monday | Create a [task](/tasks/overview). A schedule alone doesn't require a workflow. |
+| Get a second opinion on one draft | Ask for a [subagent](/tasks/automation) to review it. |
+| Teach the agent your team's writing conventions | Save the guidance as a [skill](/skills/overview). |
+| Repeat a sequence, check intermediate results, route work by a rule, or wait for a person | Save a workflow. Specify what each step receives and what it must return. |
+
+A workflow can use several agents, one agent, or none. Pioneer manages the tasks behind agent steps. If a step has its own task card, use the workflow run to control the overall process. Starting that task separately can duplicate work.
+
+## What Pioneer saves
+
+Think of a workshop checklist that you revise over time and fill out for different events.
+
+| Item | What it identifies | When to use it |
+| --- | --- | --- |
+| Workflow ID (`workflowId`) | The saved procedure | Find, edit, or reuse it. Two workflows can have the same title. |
+| Revision (`v1`, `v2`, …) | A particular version of the procedure | Check which instructions a run used. A running process keeps its version after an edit. |
+| Run ID (`runId`) | One execution with its own inputs, progress, and result | Ask for status, answer a question, pause, cancel, or retrieve a result. |
+| Trigger ID (`scheduleId`) | One rule for starting new runs | Check or pause a schedule without interrupting an existing run. |
+
+Save the workflow ID and revision when you plan to use the procedure again. Save the run ID when you need to return to a particular result. You can refer to “the run we just started” in the same conversation when only one run fits.
+
+## Find existing work first
+
+Return to the original thread with the same account, Gateway, and workspace. Workflow access depends on the workspace, the originating thread, and the identity acting there. A new conversation in the same workspace can have a different list. An ID alone doesn't grant access.
+
+```text
+List the saved Pioneer workflows I can access in this thread. Include
+their IDs, current revisions and archive status. For each matching
+workshop brief, show the most recent run and any active triggers.
+Do not create, change or start anything.
+```
+
+If several entries match, choose by ID. If the list is empty, confirm the account, thread and permissions before asking the agent to recreate anything.
+
+## What to check in the thread
+
+- **A plan** describes what the agent intends to do. Validation checks a draft. Neither gives you a saved workflow.
+- **A saved workflow** has a confirmed ID and revision. Ask the agent to read the saved steps back to you.
+- **An accepted run** has a run ID. It can still be waiting for a model, a timer, an answer, or approval.
+- **A completed run** has a final status. Ask for the recorded output and compare it with your acceptance criteria. A successful run can still produce a draft you want to improve.
+
+The Gateway executes work after you leave the thread. Keep it running if work should continue. A local Gateway on a sleeping laptop cannot process the next step until it is available again.
+
+### Verify the agent’s actions
+
+Open an action in the [thread timeline](/desktop/threads#read-the-timeline) to inspect its result when available. You can ask in plain language even if you see tool names in the details.
+
+| Question | What to look for |
+| --- | --- |
+| Did the draft pass? | `workflow_validate` returned `valid: true`. Review the planned steps and any warnings. |
+| Was it saved? | `workflow_create` or `workflow_update` returned an ID and revision. Ask for `workflow_get` to check the stored version. |
+| Did it start? | `workflow_run` or a combined save and start returned a run ID. For an automatic start, look for the run ID in the trigger history. |
+| Did it finish? | `workflow_run_get` shows the status of that ID. A successful wait request alone doesn't prove the run succeeded. |
+| What did it produce? | `workflow_run_result` returns the recorded output for the run or a selected step. |
+
+If the agent's reply is unclear, send this message.
+
+```text
+Check what Pioneer actually saved and started for my last request.
+Read back the workflow ID, revision and steps. List any triggers
+and the run ID, status and stored result if available. Mark anything
+you cannot verify. Do not create, change or start anything.
+```
+
+## Choose your next step
+
+- [Build a process with the agent](/workflows/design) or [adapt a worked example](/workflows/examples).
+- [Follow and control a run](/workflows/runs) or [set up automatic starts](/workflows/triggers).
+- [Change a version or continue from a checkpoint](/workflows/versions).
+- [Inspect results, costs and history](/workflows/history) or [diagnose a problem](/workflows/troubleshooting).

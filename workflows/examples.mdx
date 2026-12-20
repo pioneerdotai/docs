@@ -1,0 +1,115 @@
+---
+title: "Workflow Examples You Can Try"
+sidebarTitle: "Worked examples"
+description: "Copy prompts for meeting follow-ups, support triage, batch review, and a time-delayed check. Compare each run with a concrete expectation."
+icon: "lightbulb"
+---
+
+Use a private **Agent** thread and the fictional inputs below. Each example starts with an unsaved design. If the name already exists, ask for its ID and compare the steps before creating anything. Send the second message only after you have reviewed the design.
+
+## Turn meeting notes into a checked draft
+
+**Use this when** you want a repeatable handoff from extraction to writing. The second agent needs the first agent's findings and the original evidence.
+
+```text
+Design a Pioneer workflow called Meeting follow-up. Require notes as
+text. An extractor should return decisions, actions with owners,
+and open questions. Each action needs a short quote from the notes.
+A second agent should check the findings against the original notes
+and write a draft under 120 words. Pass both inputs to that agent.
+Keep unassigned work and missing dates explicit. Return the draft
+and the checked actions. Never send it or create calendar entries.
+
+Validate with these notes and show the handoff. Do not save or run yet.
+"Workshop stays on Friday. Priya will confirm the room.
+Dana will draft the agenda. We haven't picked an invitation date."
+```
+
+```text
+Save the reviewed workflow and run it once with those exact notes.
+Show the saved ID, revision and run ID. When it finishes, retrieve
+both the extractor's actions and the final draft from the run.
+```
+
+**Check the result.** Priya owns the room check and Dana owns the agenda. Friday is the workshop day. The invitation date is undecided. If the draft invents a date, compare it with the extractor's output to see which instructions need work.
+
+## Route a support request
+
+**Use this when** the next step depends on the meaning of a message. This example requires an available Decision model. Test routing before connecting a customer system.
+
+```text
+Design a workflow called Support triage. Take a customer message
+as input and a project name in request context. Check the available
+Decision models before choosing one. Ask for the topic (billing,
+delivery or other) and the probability that a human is needed.
+Use a single classifier call. Keep the original message available.
+Include the project name in each draft or review reason.
+
+If either answer is refused, return a manual review reason. Otherwise route
+to manual review at probability 0.8 or higher or for topic other.
+For the remaining cases, use the matching billing or delivery agent
+to draft a reply. Make the paths mutually exclusive. Return the
+chosen route and draft or review reason. Never send a message.
+
+Validate with project North and message "Where is my parcel?"
+Show the route rules and the fallback. Do not save or run yet.
+```
+
+```text
+Save this version. Run the North example once. Report the classifier
+answers, the branch that ran, the branches skipped and the final result.
+If you cannot read a result, tell me which one is unavailable.
+```
+
+**Check the result.** If the model chose delivery and returned 0.25, only the delivery path should run. At exactly 0.8, manual review should win. Check the actual answers before judging the route. An unexpected classification and an incorrect routing rule need different fixes.
+
+To test a boundary without depending on a model's choice, ask for a separate, unsaved design that accepts sample answers as input. Review how it handles 0.79, 0.8 and a refusal before deciding whether to save and run that test.
+
+## Review a batch without losing the order
+
+**Use this when** you want the same checks for each entry. The agent can reuse a saved child workflow for every item.
+
+```text
+Design a child workflow called Check one brief. Given a reference
+and a sentence, identify the owner and deadline. Return the reference,
+any missing fields and one follow-up question if needed.
+
+Design a parent called Check all briefs. For each item in its input
+list, call that child at a fixed revision. Process at most two items
+at once and return the results in the original order. Use only the
+provided sentences. Validate both together. Show the planned inputs
+and outputs without saving or starting.
+```
+
+```text
+Save the reviewed pair and run the parent once with these three items.
+A — "Priya sends the agenda by Friday."
+B — "Dana checks the room."
+C — "Print the signs by Thursday."
+Show the parent run ID, the child revision and each item's result.
+```
+
+**Check the result.** Expect A, B and C in that order. B lacks a deadline and C lacks an owner. If B fails, ask for B's child run and inspect the results already available for A and C. [Preview continuing one item](/workflows/versions#continue-from-a-checkpoint) before repeating the entire batch.
+
+## Check a timer and a human decision
+
+**Use this when** one execution must wait before asking a question. You can try it without a model inside the workflow or a recurring schedule.
+
+```text
+Design a Pioneer workflow called Review window. Require a short title.
+Wait 60 seconds inside the run, then ask me to choose Ready or Rework.
+Return the original title and my selection. Do not publish, send,
+or schedule anything. Validate with title "June bulletin" and show
+me where the timer and the question occur. Do not save yet.
+```
+
+```text
+Save and start one run with title "June bulletin". Give me the
+run ID, current status and wake time, then return immediately.
+```
+
+**Check the result.** Look for the wake time. Once the question appears, choose **Rework**. Ask for the stored result using the same run ID. It should contain “June bulletin” and “Rework.” You have provided a value to the workflow. You haven't authorized publication or created a repeating trigger.
+
+## Adapt an example for real work
+
+Replace the sample input first. Keep external writes disabled until you have checked a real result. If you want to add a write later, [save it as a new revision](/workflows/versions), require approval of the exact change and test one run manually before [enabling a trigger](/workflows/triggers).

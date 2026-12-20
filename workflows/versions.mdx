@@ -1,0 +1,89 @@
+---
+title: "Edit, Copy, and Continue Workflows"
+sidebarTitle: "Versions and checkpoints"
+description: "Change a saved procedure, compare versions, or continue from a specific step while preserving the original run."
+icon: "code-branch"
+---
+
+Choose what should change before you ask the agent to act.
+
+| What changed | Operation | What stays the same |
+| --- | --- | --- |
+| Today's input | Start a new run | Workflow ID and revision |
+| The instructions or step order | Edit the saved workflow | Workflow ID and existing runs |
+| You want to experiment independently | Clone a revision | Original workflow and its history |
+| You answered a question or lifted a pause | Resume | Run ID |
+| You want to redo part of a run | Continue from a checkpoint, also called a fork | The source run and its recorded results |
+
+## Edit an existing workflow
+
+In the [workshop example](/workflows/first-workflow), a new topic is ordinary run input. Requiring a date on every brief changes the procedure.
+
+```text
+Read the latest revision of Workshop brief in this thread. If the
+name matches several workflows, show their IDs and stop.
+Propose a change to require a workshop date and include it unchanged
+in the result. Keep the existing question, choices and step IDs.
+Validate with and without the date. Show me the differences.
+Do not save or run yet.
+```
+
+Check that the valid example passes, the missing date is rejected and existing fields are preserved. Then request a change to the **same ID**.
+
+```text
+Publish the reviewed edit to WORKFLOW_ID only if the revision you
+read is still current. If it changed, stop and show the conflict.
+Read back the saved revision and compare it with the previous one.
+List any triggers or parent workflows you can verify still use
+the earlier version. Do not change them.
+```
+
+An actual edit creates a new revision. If the definition is unchanged, Pioneer may return the existing revision. Older runs retain their versions. Check any schedules and calls from other workflows separately. A parent can still call an older child revision.
+
+If someone edited the workflow in the meantime, ask for a comparison of the two revisions. Review changes to steps, instructions, dependencies and access. Reapply your intended change to the new version and validate it again before saving.
+
+## Try an alternative or restore earlier behavior
+
+- **Compare.** “Compare v2 and v3 of WORKFLOW_ID. Explain what changed in inputs, actions, models, approval requirements and child versions.”
+- **Try a copy.** “Clone v2 as an independent workflow. Give me the new ID and verify its child references. Do not run it or add triggers.”
+- **Restore.** “Read v2, compare it with the latest revision and propose restoring its behavior as a new revision of the same workflow. Verify the dependencies and show me the changes before saving.”
+
+To move a workflow, ask for an export of the selected revision with its dependencies. Review the instructions, literal data and scripts for sensitive material before sharing. Validate the package at the destination, resolve missing models, tools, artifacts and credentials, then import it as a new workflow. Configure triggers separately.
+
+## Continue from a checkpoint
+
+Suppose two reviewers finished, but the final writer used the wrong format. You may be able to keep the reviews and run only the writer again. A **checkpoint** marks how much work has completed. Checkpoint zero starts from the original input. Mappings count as stages, so ask the agent to locate the boundary by step name.
+
+### Preview first
+
+```text
+Inspect run RUN_ID and find the checkpoint before the final writer.
+Preview a continuation using the corrected revision. Do not create
+a run. List the results to reuse, steps to repeat, conditional or
+skipped steps, external effects and new approvals. Show any issues.
+```
+
+Read the preview carefully. If the new revision changed an earlier dependency, Pioneer may require an earlier checkpoint. Changing the original workflow input means starting at zero. Changing just the writer's argument may let you keep the earlier results.
+
+For a batch, give the item reference and ask the agent to confirm its position and child run ID. Ask which other items will be reused. For a nested step, identify the root run and the child. A branch can share a checkpoint with the entire block. Restarting a loop from its outer step starts its iterations over.
+
+### Confirm the exact continuation
+
+```text
+Use the preview I just reviewed. Create one continuation only if
+the same steps, inputs and effects still apply. If the preview
+changed, stop and show a fresh one. Return the new run ID and
+its source run ID. Follow the new run.
+```
+
+A preview creates no run. Confirmation creates a new linked run. The old run remains available. Ask which run originally produced a reused result. A previous approval never covers a repeated protected action.
+
+<Warning>
+If an earlier step may already have sent a message or changed a record, inspect the destination before confirming the preview. Continuing from an earlier checkpoint can repeat that action.
+</Warning>
+
+## Archive or restore
+
+Ask for active runs, triggers and pinned dependencies first. Pause or finish any unwanted triggers explicitly. Archiving blocks new direct starts and preserves versions and history. It does not cancel active runs. To restore, ask the agent to find the archived workflow by ID, restore it, and verify resources and triggers before starting again.
+
+[Removing run history](/workflows/history#remove-run-history) is a separate operation.

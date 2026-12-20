@@ -95,6 +95,20 @@
             ]
           },
           {
+            "group": "Workflows",
+            "pages": [
+              "workflows/overview",
+              "workflows/first-workflow",
+              "workflows/design",
+              "workflows/examples",
+              "workflows/runs",
+              "workflows/triggers",
+              "workflows/versions",
+              "workflows/history",
+              "workflows/troubleshooting"
+            ]
+          },
+          {
             "group": "Memory and Instructions",
             "pages": [
               "desktop/memory",

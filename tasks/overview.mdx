@@ -12,6 +12,8 @@ Some ordinary AI requests already run in the background. The conversation can sh
 
 From a conversation in **Agent** mode, ask Pioneer to create or run a task. This requires a model and account that can use task tools. A text response saying it plans to create one is only a plan. Check the tool result or task card for the saved task and its run status.
 
+If the job has several steps and you want to decide which step runs next, collect an answer, or inspect intermediate results, [create a workflow](/workflows/overview). You can ask the agent to build and run it in the same conversation.
+
 ## Start with boring tasks
 
 Try a harmless result first. In a private thread, select **Agent**, choose a model with task access, and send:
@@ -35,7 +37,7 @@ A subagent is an assistant assigned a piece of a larger job. For example, give o
 
 For work you want checked before it is final, ask for a reviewed task and say who should review it. Check that review is required in the task settings and that the Gateway allows the reviewer you chose. Some work can otherwise publish automatically.
 
-A result awaiting review has a proposed answer. When review controls appear and you can use them, read it and choose **Accept result**, **Request revision**, or cancel using the available control. A revision sends your feedback to the same worker. If the parent assistant is the reviewer, follow the decisions in the parent and child work. [Set up a workflow with review](/tasks/automation#review-and-revision-loops).
+A result awaiting review has a proposed answer. When review controls appear and you can use them, read it and choose **Accept result**, **Request revision**, or cancel using the available control. A revision sends your feedback to the same worker. If the parent assistant is the reviewer, follow the decisions in the parent and child work. [Set up task review](/tasks/automation#review-and-revision-loops).
 
 ## Subagent artifacts
 
