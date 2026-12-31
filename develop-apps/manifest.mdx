@@ -31,6 +31,7 @@ Manifest strings must contain a non-whitespace character. Gateway and Registry d
 | `mcp` | object | Required `config` path to the MCP JSON document and optional `include` array of up to 256 selected files or directories. See [Agent tools and skills](/develop-apps/agent-tools). |
 | `locales` | object | From one to 64 language tags mapped to translation JSON files. Keys must stay unique after language-tag canonicalization. |
 | `defaultLocale` | string | Locale fallback. Required when `locales` is present and must name a declared locale. |
+| `resources` | object | Optional [managed PostgreSQL and KiviDB connections](/develop-apps/storage#managed-databases). Requires a managed runtime when services are requested. |
 | `runtime` | object | Managed backend definition. Required for an App with a `ui` or a Pioneer runtime MCP endpoint. |
 | `ui` | object | Entry point for the App view. Contains one required field, `path`. |
 

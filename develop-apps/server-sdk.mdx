@@ -3,7 +3,7 @@ title: "Server SDK"
 description: "Open the execution context, authenticate readiness, user and upgrade requests, and shut down safely."
 ---
 
-Create one server context for the process. It supplies the execution ID, the App's data directory, request authentication, and access to enabled Host API capabilities. Start your HTTP server after initialization. Use the [Next.js lesson](/develop-apps/first-app) to add the context to `runtime/server.mjs`. The [raw execution contract](/protocol/apps/host#execution-bootstrap) is available to other runtimes.
+Create one server context for the process. Call [`await app.resources()`](/develop-apps/storage#managed-databases) for the PostgreSQL and KiviDB services requested in the manifest. It supplies the execution ID, the App's data directory, request authentication, and access to enabled Host API capabilities. Start your HTTP server after initialization. Use the [Next.js lesson](/develop-apps/first-app) to add the context to `runtime/server.mjs`. The [raw execution contract](/protocol/apps/host#execution-bootstrap) is available to other runtimes.
 
 ```ts
 import {
