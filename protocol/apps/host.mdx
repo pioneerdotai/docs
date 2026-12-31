@@ -21,6 +21,10 @@ Verify service credentials in constant time and reject missing or duplicate auth
 
 For Host API calls, send `Authorization: Bearer <host_api.credential>` to the backend-only route and omit `Origin`. Gateway admits only live executions. Revocation cancels the connection and closes execution-owned resources. Keep both execution credentials in the backend.
 
+## Managed service credentials
+
+For installations with declared database services, `PIONEER_RESOURCES` points to a separate read-only JSON file. Its lifetime matches this execution. The installation ID stays stable across launches. Never use a workspace, username or prefix received from a view to select a database. The sandbox receives access to the ports for the requested services. See [Managed databases](/develop-apps/storage#managed-databases) for the version 1 contract, client settings and queue behavior.
+
 ## Host PTY
 
 Use JSON-RPC 2.0 over the `host_api.endpoint` WebSocket, normally `/apps/host`. RPC request IDs use the Gateway's 21-character rule. Gateway bounds message and frame sizes to 128 KiB and admits up to two Host API WebSockets per execution. Errors use their `host.*` strings in the JSON-RPC error message. The `host.pty` capability may be available only in the supported host environment.
