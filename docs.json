@@ -233,6 +233,7 @@
               "develop-apps/first-app-python",
               "develop-apps/first-app-typescript",
               "develop-apps/local-development",
+              "develop-apps/agent-development",
               "develop-apps/other-runtimes",
               "develop-apps/examples"
             ]
